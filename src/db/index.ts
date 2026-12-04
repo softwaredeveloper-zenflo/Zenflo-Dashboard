@@ -7,10 +7,20 @@ const globalForDb = globalThis as unknown as { pgClient?: ReturnType<typeof post
 function client() {
   // No connection is opened until the first query, so a missing URL only
   // fails when the database is actually used (not during `next build`).
-  // Use Supabase's SESSION-mode pooler (port 5432). The transaction-mode
-  // pooler (6543) leaves parallel queries hanging with postgres.js: pages
-  // stuck on their loading state. prepare:false keeps either mode working.
-  return postgres(process.env.DATABASE_URL ?? "postgres://DATABASE_URL-is-not-set", { prepare: false, max: 5 });
+  // Local dev: Supabase's SESSION-mode pooler (port 5432).
+  // Vercel: the TRANSACTION-mode pooler (port 6543). Session mode gives each
+  // open connection a fixed slot, and many serverless instances (pages + cron
+  // jobs) exhaust them: "EMAXCONNSESSION max clients reached".
+  // prepare:false keeps either mode working. idle_timeout closes connections
+  // an idle instance would otherwise hold on to.
+  const onVercel = !!process.env.VERCEL;
+  return postgres(process.env.DATABASE_URL ?? "postgres://DATABASE_URL-is-not-set", {
+    prepare: false,
+    max: onVercel ? 3 : 5,
+    idle_timeout: onVercel ? 10 : 30,
+    max_lifetime: 60 * 10,
+    connect_timeout: 15,
+  });
 }
 
 const pg = globalForDb.pgClient ?? client();
