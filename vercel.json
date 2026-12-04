@@ -6,19 +6,19 @@
     },
     {
       "path": "/api/cron/vehicle-sync",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 1 * * *"
     },
     {
       "path": "/api/cron/ticket-sync",
-      "schedule": "*/15 * * * *"
+      "schedule": "5 1 * * *"
     },
     {
       "path": "/api/cron/expense-sync",
-      "schedule": "*/15 * * * *"
+      "schedule": "10 1 * * *"
     },
     {
       "path": "/api/cron/daily-report",
-      "schedule": "*/15 * * * *"
+      "schedule": "30 14 * * *"
     }
   ]
 }
