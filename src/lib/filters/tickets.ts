@@ -1,0 +1,62 @@
+import { and, eq, gte, ilike, isNull, lt, or, type SQL } from "drizzle-orm";
+import { serviceTickets, vehicles } from "@/db/schema";
+import { CATEGORIES, TICKET_STATUSES, pick } from "@/lib/constants";
+import { first } from "@/lib/utils";
+
+type Params = Record<string, string | string[] | undefined>;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Service ticket filters, shared by the Service Tickets page and its Excel
+// download. Queries using them must left-join vehicles (category filter).
+// where: all filters. statsWhere: all except status (the stat cards).
+export function ticketFilters(sp: Params) {
+  const f = {
+    q: first(sp.q),
+    status: first(sp.status),
+    city: first(sp.city),
+    hub: first(sp.hub),
+    category: first(sp.category),
+    from: first(sp.from),
+    to: first(sp.to),
+  };
+
+  const others: SQL[] = [];
+  const status = pick(f.status, TICKET_STATUSES);
+  if (f.city) others.push(eq(serviceTickets.cityText, f.city));
+  if (f.hub) others.push(eq(serviceTickets.hubText, f.hub));
+  const category = pick(f.category, CATEGORIES);
+  if (category) others.push(eq(vehicles.category, category));
+  if (f.category === "unlinked") others.push(isNull(serviceTickets.vehicleId));
+  if (f.q) {
+    const like = `%${f.q.replace(/[%_]/g, "")}%`;
+    others.push(
+      or(
+        ilike(serviceTickets.registrationText, like),
+        ilike(serviceTickets.chassisText, like),
+        ilike(serviceTickets.ticketNo, like),
+      )!,
+    );
+  }
+  // Date range is in India time, inclusive of both days.
+  if (DATE.test(f.from))
+    others.push(
+      gte(serviceTickets.submittedAt, new Date(`${f.from}T00:00:00+05:30`)),
+    );
+  if (DATE.test(f.to))
+    others.push(
+      lt(
+        serviceTickets.submittedAt,
+        new Date(new Date(`${f.to}T00:00:00+05:30`).getTime() + 86400000),
+      ),
+    );
+
+  const conds = status
+    ? [eq(serviceTickets.status, status), ...others]
+    : others;
+  return {
+    f,
+    where: conds.length ? and(...conds) : undefined,
+    statsWhere: others.length ? and(...others) : undefined,
+    filtered: conds.length > 0,
+  };
+}

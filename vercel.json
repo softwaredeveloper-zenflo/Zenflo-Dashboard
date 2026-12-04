@@ -1,0 +1,24 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/outbox",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/vehicle-sync",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/ticket-sync",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/expense-sync",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/daily-report",
+      "schedule": "*/15 * * * *"
+    }
+  ]
+}

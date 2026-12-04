@@ -1,0 +1,10 @@
+node_modules
+.next
+.next-*
+.env
+.env.local
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+# One-time seed exports with real fleet / ticket data: never commit
+/data

@@ -1,0 +1,273 @@
+// The end-of-day report: what happened today (India time) plus where things
+// stand right now. Used by the Reports page and by the daily email, so both
+// always show the same numbers. Every figure is counted live from the records.
+import { and, eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { db } from "@/db";
+import { cities, drivers, emailOutbox, expenses, hubs, movementApprovals, serviceTickets, vehicleAssignments, vehicleMovements, vehicleStatusHistory, vehicles } from "@/db/schema";
+import { getSettings } from "@/lib/audit";
+import { MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
+import { movementNo } from "@/lib/utils";
+
+const TZ = "Asia/Kolkata";
+const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
+// True when a timestamp falls on the given India-time calendar day.
+const onDay = (col: AnyColumn, day: string) => sql`(${col} at time zone 'Asia/Kolkata')::date = ${day}::date`;
+const inMonthOf = (col: AnyColumn, day: string) =>
+  sql`(${col} at time zone 'Asia/Kolkata')::date between date_trunc('month', ${day}::date)::date and ${day}::date`;
+
+// "2026-12-03" for the current India date.
+export function istDay(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+// "20:05" for the current India time.
+export function istTime(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+}
+export function dayLabel(day: string, style: "long" | "short" = "long"): string {
+  return new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", {
+    timeZone: TZ,
+    weekday: style === "long" ? "long" : "short",
+    day: "numeric",
+    month: style === "long" ? "long" : "short",
+    year: "numeric",
+  });
+}
+export function isValidDay(s: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime());
+}
+
+export type DailyReport = Awaited<ReturnType<typeof buildDailyReport>>;
+
+export async function buildDailyReport(day: string) {
+  const fromHub = alias(hubs, "from_hub");
+  const toHub = alias(hubs, "to_hub");
+  const toCity = alias(cities, "to_city");
+
+  const [
+    [fleet],
+    [changes],
+    cityRows,
+    [driverRow],
+    [assignRow],
+    [mv],
+    mvList,
+    [tk],
+    tkCities,
+    [ex],
+    exCities,
+    [health],
+    syncs,
+  ] = await Promise.all([
+    // Fleet: where things stand now.
+    db
+      .select({
+        total: n(sql`count(*)`),
+        deployed: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed')`),
+        deployedRenting: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed' and ${vehicles.businessModel} = 'renting')`),
+        deployedLeasing: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed' and ${vehicles.businessModel} = 'leasing')`),
+        idle: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle')`),
+        idleFit: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle' and ${vehicles.condition} = 'fit')`),
+        idleUnfit: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle' and ${vehicles.condition} = 'unfit')`),
+        needsReview: n(sql`count(*) filter (where ${vehicles.registrationStatus} = 'needs_review' or ${vehicles.category} is null)`),
+      })
+      .from(vehicles),
+    // Fleet: what changed on the day (from the status history; new records not counted).
+    db
+      .select({
+        becameDeployed: n(sql`count(*) filter (where ${vehicleStatusHistory.field} = 'deployment_status' and ${vehicleStatusHistory.newValue} = 'deployed')`),
+        becameIdle: n(sql`count(*) filter (where ${vehicleStatusHistory.field} = 'deployment_status' and ${vehicleStatusHistory.newValue} = 'idle')`),
+        becameUnfit: n(sql`count(*) filter (where ${vehicleStatusHistory.field} = 'condition' and ${vehicleStatusHistory.newValue} = 'unfit')`),
+        becameFit: n(sql`count(*) filter (where ${vehicleStatusHistory.field} = 'condition' and ${vehicleStatusHistory.newValue} = 'fit')`),
+        relocated: n(sql`count(*) filter (where ${vehicleStatusHistory.field} = 'location')`),
+      })
+      .from(vehicleStatusHistory)
+      .where(and(onDay(vehicleStatusHistory.changedAt, day), sql`${vehicleStatusHistory.oldValue} is not null`)),
+    // City-wise fleet (biggest first).
+    db
+      .select({
+        city: sql<string>`coalesce(${cities.name}, 'Not recorded')`,
+        total: n(sql`count(*)`),
+        deployed: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed')`),
+        idle: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle')`),
+        unfit: n(sql`count(*) filter (where ${vehicles.condition} = 'unfit')`),
+      })
+      .from(vehicles)
+      .leftJoin(cities, eq(cities.id, vehicles.cityId))
+      .groupBy(sql`1`)
+      .orderBy(sql`2 desc`),
+    db
+      .select({
+        active: n(sql`count(*) filter (where ${drivers.status} = 'active')`),
+        inactive: n(sql`count(*) filter (where ${drivers.status} = 'inactive')`),
+      })
+      .from(drivers),
+    db
+      .select({
+        onVehicleNow: n(sql`count(*) filter (where ${vehicleAssignments.unassignedAt} is null)`),
+        assignedToday: n(sql`count(*) filter (where ${onDay(vehicleAssignments.assignedAt, day)})`),
+        unassignedToday: n(sql`count(*) filter (where ${vehicleAssignments.unassignedAt} is not null and ${onDay(vehicleAssignments.unassignedAt, day)})`),
+      })
+      .from(vehicleAssignments),
+    // Movements.
+    db
+      .select({
+        requested: n(sql`count(*) filter (where ${onDay(vehicleMovements.createdAt, day)})`),
+        approved: n(sql`count(*) filter (where ${movementApprovals.decision} = 'approved' and ${onDay(movementApprovals.decidedAt, day)})`),
+        rejected: n(sql`count(*) filter (where ${movementApprovals.decision} = 'rejected' and ${onDay(movementApprovals.decidedAt, day)})`),
+        dispatched: n(sql`count(*) filter (where ${vehicleMovements.dispatchedAt} is not null and ${onDay(vehicleMovements.dispatchedAt, day)})`),
+        completed: n(sql`count(*) filter (where ${vehicleMovements.arrivedAt} is not null and ${onDay(vehicleMovements.arrivedAt, day)})`),
+        pendingNow: n(sql`count(*) filter (where ${vehicleMovements.status} = 'pending_approval')`),
+        approvedNotMoved: n(sql`count(*) filter (where ${vehicleMovements.status} = 'approved')`),
+        inTransitNow: n(sql`count(*) filter (where ${vehicleMovements.status} = 'in_transit')`),
+        oldestPendingDays: sql<number | null>`max(extract(day from now() - ${vehicleMovements.createdAt})) filter (where ${vehicleMovements.status} = 'pending_approval')`.mapWith(
+          (v) => (v === null ? null : Number(v)),
+        ),
+      })
+      .from(vehicleMovements)
+      .leftJoin(movementApprovals, eq(movementApprovals.movementId, vehicleMovements.id)),
+    // Movements raised on the day, one line each.
+    db
+      .select({
+        seq: vehicleMovements.seq,
+        type: vehicleMovements.movementType,
+        status: vehicleMovements.status,
+        chassis: vehicles.chassisNo,
+        from: fromHub.name,
+        to: sql<string>`${toHub.name} || ', ' || ${toCity.name}`,
+      })
+      .from(vehicleMovements)
+      .innerJoin(vehicles, eq(vehicles.id, vehicleMovements.vehicleId))
+      .leftJoin(fromHub, eq(fromHub.id, vehicleMovements.fromHubId))
+      .innerJoin(toHub, eq(toHub.id, vehicleMovements.toHubId))
+      .innerJoin(toCity, eq(toCity.id, vehicleMovements.toCityId))
+      .where(onDay(vehicleMovements.createdAt, day))
+      .orderBy(vehicleMovements.seq)
+      .limit(25),
+    // Service tickets.
+    db
+      .select({
+        raised: n(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)})`),
+        resolved: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)})`),
+        openNow: n(sql`count(*) filter (where ${serviceTickets.status} = 'open')`),
+        inProgressNow: n(sql`count(*) filter (where ${serviceTickets.status} = 'in_progress')`),
+        raisedMonth: n(sql`count(*) filter (where ${inMonthOf(serviceTickets.submittedAt, day)})`),
+        resolvedMonth: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${inMonthOf(serviceTickets.resolvedAt, day)})`),
+        olderThan3Days: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved' and ${serviceTickets.submittedAt} < now() - interval '3 days')`),
+      })
+      .from(serviceTickets),
+    db
+      .select({
+        city: sql<string>`coalesce(nullif(trim(${serviceTickets.cityText}), ''), 'Not given')`,
+        raised: n(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)})`),
+        resolved: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)})`),
+        open: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved')`),
+      })
+      .from(serviceTickets)
+      .groupBy(sql`1`)
+      .having(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)}) > 0 or count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}) > 0`)
+      .orderBy(sql`2 desc`, sql`1`),
+    // Expenses.
+    db
+      .select({
+        submitted: n(sql`count(*) filter (where ${onDay(expenses.submittedAt, day)})`),
+        submittedAmount: n(sql`coalesce(sum(${expenses.amount}) filter (where ${onDay(expenses.submittedAt, day)}), 0)`),
+        approved: n(sql`count(*) filter (where ${expenses.status} = 'approved' and ${expenses.decidedAt} is not null and ${onDay(expenses.decidedAt, day)})`),
+        approvedAmount: n(
+          sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'approved' and ${expenses.decidedAt} is not null and ${onDay(expenses.decidedAt, day)}), 0)`,
+        ),
+        rejected: n(sql`count(*) filter (where ${expenses.status} = 'rejected' and ${expenses.decidedAt} is not null and ${onDay(expenses.decidedAt, day)})`),
+        pendingNow: n(sql`count(*) filter (where ${expenses.status} = 'pending')`),
+        pendingAmountNow: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'pending'), 0)`),
+        monthAmount: n(sql`coalesce(sum(${expenses.amount}) filter (where ${inMonthOf(expenses.submittedAt, day)}), 0)`),
+        needsReview: n(sql`count(*) filter (where ${expenses.amountNeedsReview} and ${expenses.status} = 'pending')`),
+      })
+      .from(expenses),
+    db
+      .select({
+        city: sql<string>`coalesce(${expenses.city}, 'Not given')`,
+        count: n(sql`count(*)`),
+        amount: n(sql`coalesce(sum(${expenses.amount}), 0)`),
+      })
+      .from(expenses)
+      .where(onDay(expenses.submittedAt, day))
+      .groupBy(sql`1`)
+      .orderBy(sql`3 desc`),
+    db
+      .select({ failedEmails: n(sql`count(*) filter (where ${emailOutbox.status} = 'failed')`) })
+      .from(emailOutbox),
+    getSettings(db, [SETTING_KEYS.vehicleSheetLastSync, SETTING_KEYS.ticketSheetLastSync, SETTING_KEYS.expenseSheetLastSync]),
+  ]);
+
+  const syncAt = (raw: string | null) => {
+    try {
+      const at = raw ? (JSON.parse(raw) as { finishedAt?: string; at?: string; startedAt?: string }) : null;
+      return at?.finishedAt ?? at?.at ?? at?.startedAt ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    day,
+    isToday: day === istDay(),
+    generatedAt: new Date().toISOString(),
+    fleet: { ...fleet, ...changes, utilisation: fleet.total ? Math.round((fleet.deployed / fleet.total) * 100) : 0 },
+    cities: cityRows,
+    drivers: { ...driverRow, ...assignRow },
+    movements: {
+      ...mv,
+      list: mvList.map((m) => ({
+        no: movementNo(m.seq),
+        type: MOVEMENT_TYPE_LABEL[m.type as MovementType],
+        status: MOVEMENT_STATUS_LABEL[m.status as MovementStatus],
+        chassis: m.chassis,
+        from: m.from ?? "Not recorded",
+        to: m.to,
+      })),
+    },
+    tickets: { ...tk, cities: tkCities },
+    expenses: { ...ex, cities: exCities },
+    health: {
+      ...health,
+      vehicleSync: syncAt(syncs[SETTING_KEYS.vehicleSheetLastSync]),
+      ticketSync: syncAt(syncs[SETTING_KEYS.ticketSheetLastSync]),
+      expenseSync: syncAt(syncs[SETTING_KEYS.expenseSheetLastSync]),
+    },
+  };
+}
+
+// Day-by-day counts for the trend table on the Reports page (oldest first).
+export async function dailyTrend(endDay: string, days = 14) {
+  const series = sql`generate_series(${endDay}::date - ${days - 1}::int, ${endDay}::date, interval '1 day')`;
+  const local = (col: AnyColumn) => sql`(${col} at time zone 'Asia/Kolkata')::date`;
+  const rows = await db.execute<{
+    day: string;
+    tickets_raised: number;
+    tickets_resolved: number;
+    movements: number;
+    movements_done: number;
+    expenses: number;
+    expense_amount: string;
+  }>(sql`
+    select to_char(d, 'YYYY-MM-DD') as day,
+      (select count(*) from ${serviceTickets} where ${local(serviceTickets.submittedAt)} = d::date)::int as tickets_raised,
+      (select count(*) from ${serviceTickets} where ${serviceTickets.resolvedAt} is not null and ${local(serviceTickets.resolvedAt)} = d::date)::int as tickets_resolved,
+      (select count(*) from ${vehicleMovements} where ${local(vehicleMovements.createdAt)} = d::date)::int as movements,
+      (select count(*) from ${vehicleMovements} where ${vehicleMovements.arrivedAt} is not null and ${local(vehicleMovements.arrivedAt)} = d::date)::int as movements_done,
+      (select count(*) from ${expenses} where ${local(expenses.submittedAt)} = d::date)::int as expenses,
+      (select coalesce(sum(${expenses.amount}), 0) from ${expenses} where ${local(expenses.submittedAt)} = d::date) as expense_amount
+    from ${series} as d
+    order by d
+  `);
+  return [...rows].map((r) => ({
+    day: r.day,
+    ticketsRaised: Number(r.tickets_raised),
+    ticketsResolved: Number(r.tickets_resolved),
+    movements: Number(r.movements),
+    movementsDone: Number(r.movements_done),
+    expenses: Number(r.expenses),
+    expenseAmount: Number(r.expense_amount),
+  }));
+}
+

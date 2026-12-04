@@ -1,0 +1,185 @@
+// Sends the end-of-day report to the Zenflo team list kept in Settings.
+// The automatic send runs from the cron route at the chosen India time; each
+// person gets it once per day (the outbox event key is unique per day + email).
+import { db } from "@/db";
+import { getSettings, setSetting } from "@/lib/audit";
+import { DEFAULT_REPORT_TIME, REPORT_ROLES, SETTING_KEYS, type ReportRole } from "@/lib/constants";
+import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
+import type { EmailPayload } from "@/lib/email/template";
+import { buildDailyReport, dayLabel, istDay, istTime, type DailyReport } from "./daily";
+
+export type ReportRecipient = { name: string; role: ReportRole; email: string };
+export type ReportConfig = { recipients: ReportRecipient[]; time: string; enabled: boolean; lastSent: LastSent | null };
+export type LastSent = { day: string; at: string; sent: number; failed: number; recipients: number; trigger: "auto" | "manual" };
+
+export function parseRecipients(raw: string | null): ReportRecipient[] {
+  try {
+    const list = raw ? (JSON.parse(raw) as Partial<ReportRecipient>[]) : [];
+    return list
+      .filter((r) => r && typeof r.email === "string" && r.email.includes("@"))
+      .map((r) => ({
+        name: String(r.name ?? "").trim(),
+        role: (REPORT_ROLES as readonly string[]).includes(String(r.role)) ? (r.role as ReportRole) : "Other",
+        email: String(r.email).trim().toLowerCase(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function getReportConfig(): Promise<ReportConfig> {
+  const s = await getSettings(db, [SETTING_KEYS.dailyReportRecipients, SETTING_KEYS.dailyReportTime, SETTING_KEYS.dailyReportEnabled, SETTING_KEYS.dailyReportLastSent]);
+  let lastSent: LastSent | null = null;
+  try {
+    lastSent = s[SETTING_KEYS.dailyReportLastSent] ? JSON.parse(s[SETTING_KEYS.dailyReportLastSent]!) : null;
+  } catch {
+    lastSent = null;
+  }
+  const time = s[SETTING_KEYS.dailyReportTime];
+  return {
+    recipients: parseRecipients(s[SETTING_KEYS.dailyReportRecipients]),
+    time: time && /^\d{2}:\d{2}$/.test(time) ? time : DEFAULT_REPORT_TIME,
+    enabled: s[SETTING_KEYS.dailyReportEnabled] !== "0",
+    lastSent,
+  };
+}
+
+const num = (v: number) => v.toLocaleString("en-IN");
+const rupees = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
+
+export function reportEmail(r: DailyReport, recipientName?: string): EmailPayload {
+  const f = r.fleet;
+  const t = r.tickets;
+  const m = r.movements;
+  const x = r.expenses;
+  const d = r.drivers;
+  const label = dayLabel(r.day);
+  const resolution = t.raised ? `${Math.round((t.resolved / t.raised) * 100)}% of today's count` : "no new tickets";
+
+  // A few plain sentences up top, so the email reads well without the tables.
+  const highlights: string[] = [];
+  highlights.push(`${num(f.deployed)} of ${num(f.total)} vehicles are deployed (${f.utilisation}%), ${num(f.idle)} are idle (${num(f.idleUnfit)} unfit).`);
+  highlights.push(`${num(t.raised)} service ticket(s) raised and ${num(t.resolved)} resolved today; ${num(t.openNow + t.inProgressNow)} still open.`);
+  if (m.requested || m.completed || m.pendingNow) highlights.push(`${num(m.requested)} movement(s) requested, ${num(m.completed)} completed; ${num(m.pendingNow)} waiting for approval.`);
+  if (x.submitted || x.pendingNow) highlights.push(`${num(x.submitted)} expense(s) worth ${rupees(x.submittedAmount)} submitted; ${num(x.pendingNow)} (${rupees(x.pendingAmountNow)}) pending approval.`);
+
+  return {
+    title: `Daily Report · ${label}`,
+    intro: `${recipientName ? `Hello ${recipientName}, here` : "Here"} is today's Zenflo situation as of ${istTime(new Date(r.generatedAt))} IST. ${highlights.join(" ")}`,
+    rows: [],
+    wide: true,
+    kpis: [
+      { label: "Vehicles deployed", value: num(f.deployed), note: `${f.utilisation}% of ${num(f.total)} · Renting ${num(f.deployedRenting)} · Leasing ${num(f.deployedLeasing)}`, tone: "teal" },
+      { label: "Vehicles idle", value: num(f.idle), note: `Fit ${num(f.idleFit)} · Unfit ${num(f.idleUnfit)}`, tone: "red" },
+      { label: "Active drivers", value: num(d.active), note: `${num(d.onVehicleNow)} on a vehicle now`, tone: "slate" },
+      { label: "Tickets raised today", value: num(t.raised), note: `${num(t.resolved)} resolved today (${resolution})`, tone: "amber" },
+      { label: "Movements today", value: num(m.requested), note: `${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval`, tone: "teal" },
+      { label: "Expenses today", value: rupees(x.submittedAmount), note: `${num(x.submitted)} submitted · ${rupees(x.monthAmount)} this month`, tone: "green" },
+    ],
+    sections: [
+      {
+        title: "Fleet",
+        rows: [
+          ["Total vehicles", num(f.total)],
+          ["Deployed", `${num(f.deployed)} (Renting ${num(f.deployedRenting)}, Leasing ${num(f.deployedLeasing)})`],
+          ["Idle", `${num(f.idle)} (Fit ${num(f.idleFit)}, Unfit ${num(f.idleUnfit)})`],
+          ["Changes today", `${num(f.becameDeployed)} deployed, ${num(f.becameIdle)} went idle, ${num(f.becameUnfit)} became unfit, ${num(f.becameFit)} fixed, ${num(f.relocated)} relocated`],
+        ],
+        table: {
+          head: ["City", "Total", "Deployed", "Idle", "Unfit"],
+          rows: r.cities.slice(0, 12).map((c) => [c.city, num(c.total), num(c.deployed), num(c.idle), num(c.unfit)]),
+        },
+        note: r.cities.length > 12 ? `Top 12 of ${r.cities.length} cities by fleet size.` : undefined,
+      },
+      {
+        title: "Service tickets",
+        rows: [
+          ["Raised today", num(t.raised)],
+          ["Resolved today", num(t.resolved)],
+          ["Open now", `${num(t.openNow)} open, ${num(t.inProgressNow)} in progress`],
+          ["Open for more than 3 days", num(t.olderThan3Days)],
+          ["This month", `${num(t.raisedMonth)} raised, ${num(t.resolvedMonth)} resolved`],
+        ],
+        table: { head: ["City", "Raised today", "Resolved today", "Still open"], rows: t.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) },
+      },
+      {
+        title: "Vehicle movements",
+        rows: [
+          ["Requested today", num(m.requested)],
+          ["Decided today", `${num(m.approved)} approved, ${num(m.rejected)} rejected`],
+          ["Dispatched / completed today", `${num(m.dispatched)} / ${num(m.completed)}`],
+          ["Open now", `${num(m.pendingNow)} awaiting approval${m.oldestPendingDays ? ` (oldest ${m.oldestPendingDays} day(s))` : ""}, ${num(m.approvedNotMoved)} approved not yet moved, ${num(m.inTransitNow)} in transit`],
+        ],
+        table: { head: ["No.", "Type", "Chassis", "From → To", "Status"], rows: m.list.map((v) => [v.no, v.type, v.chassis, `${v.from} → ${v.to}`, v.status]) },
+      },
+      {
+        title: "Drivers",
+        rows: [
+          ["Active / inactive", `${num(d.active)} / ${num(d.inactive)}`],
+          ["Assigned to a vehicle today", num(d.assignedToday)],
+          ["Taken off a vehicle today", num(d.unassignedToday)],
+        ],
+      },
+      {
+        title: "Expenses",
+        rows: [
+          ["Submitted today", `${num(x.submitted)} worth ${rupees(x.submittedAmount)}`],
+          ["Decided today", `${num(x.approved)} approved (${rupees(x.approvedAmount)}), ${num(x.rejected)} rejected`],
+          ["Pending approval", `${num(x.pendingNow)} worth ${rupees(x.pendingAmountNow)}${x.needsReview ? ` (${num(x.needsReview)} with an unclear amount)` : ""}`],
+          ["This month so far", rupees(x.monthAmount)],
+        ],
+        table: { head: ["City", "Expenses today", "Amount"], rows: x.cities.map((c) => [c.city, num(c.count), rupees(c.amount)]) },
+      },
+      {
+        title: "Data health",
+        rows: [
+          ["Vehicle records needing review", num(f.needsReview)],
+          ["Emails that failed to send", num(r.health.failedEmails)],
+          ["Last Google Sheet syncs", [["Vehicles", r.health.vehicleSync], ["Tickets", r.health.ticketSync], ["Expenses", r.health.expenseSync]].map(([k, v]) => `${k} ${v ? istTime(new Date(v)) : "never"}`).join(" · ")],
+        ],
+      },
+    ],
+    linkUrl: appUrl(`/reports?day=${r.day}`),
+    linkLabel: "Open the full report",
+    footer: "Automatic end-of-day report from the Zenflo Platform. Figures are counted live from the platform's records; fleet figures are as of the time above.",
+  };
+}
+
+export type SendResult = { ok: true; day: string; queued: number; sent: number; failed: number } | { ok: false; error: string };
+
+// trigger "auto": once per person per day. "manual" / "test": always sends a fresh copy.
+export async function sendDailyReport(opts: { day?: string; trigger: "auto" | "manual" | "test"; to?: ReportRecipient[] }): Promise<SendResult> {
+  const day = opts.day ?? istDay();
+  const config = opts.to ? null : await getReportConfig();
+  const recipients = opts.to ?? config!.recipients;
+  if (!recipients.length) return { ok: false, error: "No one is on the daily report list yet. Add people in Settings > Daily report." };
+
+  const report = await buildDailyReport(day);
+  const stamp = opts.trigger === "auto" ? "" : `:${opts.trigger}:${Date.now()}`;
+  const subject = `Zenflo Daily Report · ${dayLabel(day, "short")}`;
+  for (const person of recipients) {
+    await enqueueEmail(db, {
+      eventKey: `daily-report:${day}:${person.email}${stamp}`,
+      to: person.email,
+      subject,
+      payload: reportEmail(report, person.name || undefined),
+    });
+  }
+  const { sent, failed } = await flushOutbox(recipients.length + 10);
+  if (opts.trigger !== "test") {
+    const last: LastSent = { day, at: new Date().toISOString(), sent, failed, recipients: recipients.length, trigger: opts.trigger === "auto" ? "auto" : "manual" };
+    await setSetting(db, SETTING_KEYS.dailyReportLastSent, JSON.stringify(last));
+  }
+  return { ok: true, day, queued: recipients.length, sent, failed };
+}
+
+// Called every 15 minutes: sends today's report once the chosen time has passed.
+export async function sendDailyReportIfDue(): Promise<SendResult | { ok: true; skipped: string }> {
+  const config = await getReportConfig();
+  const today = istDay();
+  if (!config.enabled) return { ok: true, skipped: "paused in Settings" };
+  if (!config.recipients.length) return { ok: true, skipped: "no recipients" };
+  if (istTime() < config.time) return { ok: true, skipped: `not yet ${config.time} IST` };
+  if (config.lastSent?.day === today && config.lastSent.trigger === "auto") return { ok: true, skipped: "already sent today" };
+  return sendDailyReport({ day: today, trigger: "auto", to: config.recipients });
+}
