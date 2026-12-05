@@ -160,6 +160,16 @@ export async function GET(req: Request) {
       measure: "Resolved on the day",
       value: t.resolved,
     },
+    {
+      section: "Service tickets",
+      measure: "  of which raised the same day",
+      value: t.resolvedSameDay,
+    },
+    {
+      section: "Service tickets",
+      measure: "  of which raised on earlier days",
+      value: t.resolvedEarlier,
+    },
     { section: "Service tickets", measure: "Open (now)", value: t.openNow },
     {
       section: "Service tickets",
@@ -267,6 +277,7 @@ export async function GET(req: Request) {
   type City = (typeof r.cities)[number];
   type Mv = (typeof m.list)[number];
   type Tk = (typeof t.cities)[number];
+  type Rs = (typeof t.resolvedList)[number];
   type Ex = (typeof x.cities)[number];
   type Tr = (typeof trend)[number];
 
@@ -323,6 +334,22 @@ export async function GET(req: Request) {
             width: 20,
           },
           { header: "Open (now)", value: (c: Tk) => c.open, type: "number" },
+        ],
+      },
+      {
+        // Service record: every ticket closed on the day, old or new.
+        name: "Tickets resolved",
+        rows: t.resolvedList,
+        cols: [
+          { header: "Ticket", value: (r: Rs) => r.ticketNo },
+          { header: "Vehicle", value: (r: Rs) => r.vehicle, width: 16 },
+          { header: "City", value: (r: Rs) => r.city, width: 16 },
+          { header: "Hub", value: (r: Rs) => r.hub, width: 22 },
+          { header: "Issue", value: (r: Rs) => r.issue, width: 34 },
+          { header: "Raised", value: (r: Rs) => r.submittedAt, type: "datetime" },
+          { header: "Resolved", value: (r: Rs) => r.resolvedAt, type: "datetime" },
+          { header: "Days open", value: (r: Rs) => r.daysOpen, type: "number" },
+          { header: "Technician", value: (r: Rs) => r.technician, width: 20 },
         ],
       },
       {

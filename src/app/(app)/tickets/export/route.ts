@@ -13,11 +13,14 @@ import { ticketFilters } from "@/lib/filters/tickets";
 
 export const dynamic = "force-dynamic";
 
+// Midnight (UTC ms) of the India calendar day, for whole-day differences.
+const istDay = (d: Date) => Date.parse(new Date(d.getTime() + 5.5 * 3600000).toISOString().slice(0, 10));
+
 // GET /tickets/export?<same filters as the list> -> Excel file.
 export async function GET(req: Request) {
   const user = await exportUser("tickets");
   if (user instanceof Response) return user;
-  const { f, where } = ticketFilters(paramsOf(req));
+  const { f, where, byResolved } = ticketFilters(paramsOf(req));
 
   const rows = await db
     .select({
@@ -29,7 +32,7 @@ export async function GET(req: Request) {
     .from(serviceTickets)
     .leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId))
     .where(where)
-    .orderBy(desc(serviceTickets.submittedAt))
+    .orderBy(...(byResolved ? [desc(serviceTickets.resolvedAt)] : []), desc(serviceTickets.submittedAt))
     .limit(EXPORT_MAX_ROWS + 1);
   const truncated = rows.length > EXPORT_MAX_ROWS;
 
@@ -97,6 +100,12 @@ export async function GET(req: Request) {
       value: (r) => r.t.resolvedAt,
       type: "datetime",
       width: 18,
+    },
+    {
+      // India calendar days from raised to resolved (0 = fixed the same day).
+      header: "Days open",
+      value: (r) => (r.t.resolvedAt ? Math.max(0, Math.round((istDay(r.t.resolvedAt) - istDay(r.t.submittedAt)) / 86400000)) : null),
+      type: "number",
     },
   ];
 

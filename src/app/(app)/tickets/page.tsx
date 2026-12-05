@@ -11,7 +11,7 @@ import { serviceTickets, vehicles } from "@/db/schema";
 import { requirePage } from "@/lib/auth";
 import { lastTicketSheetSync } from "@/lib/tickets/sheet-sync";
 import { CATEGORIES, CATEGORY_LABEL, TICKET_STATUSES, TICKET_STATUS_LABEL } from "@/lib/constants";
-import { formatDateTime, pageNumber, type SearchParams } from "@/lib/utils";
+import { formatDate, formatDateTime, pageNumber, type SearchParams } from "@/lib/utils";
 import { Suspense } from "react";
 import { TicketsShowcase } from "@/components/showcases";
 import { DeckPanelSkeleton } from "@/components/viz3d/panel";
@@ -22,10 +22,17 @@ import { can } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 const PAGE_SIZE = 50;
 
+// "same day" / "after 4 days", by India calendar day.
+const istDate = (d: Date) => new Date(d.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+function daysOpen(raised: Date, resolved: Date): string {
+  const days = Math.max(0, Math.round((Date.parse(istDate(resolved)) - Date.parse(istDate(raised))) / 86400000));
+  return days === 0 ? "same day" : `after ${days} day${days === 1 ? "" : "s"}`;
+}
+
 export default async function TicketsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requirePage("tickets");
   const sp = await searchParams;
-  const { f, where, statsWhere, filtered } = ticketFilters(sp);
+  const { f, where, statsWhere, filtered, byResolved } = ticketFilters(sp);
   const page = pageNumber(sp.page);
 
   const joined = () => db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(serviceTickets).leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId));
@@ -37,7 +44,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
       .from(serviceTickets)
       .leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId))
       .where(where)
-      .orderBy(desc(serviceTickets.submittedAt))
+      .orderBy(...(byResolved ? [desc(serviceTickets.resolvedAt)] : []), desc(serviceTickets.submittedAt))
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE),
     db.selectDistinct({ v: serviceTickets.cityText }).from(serviceTickets).where(isNotNull(serviceTickets.cityText)).orderBy(asc(serviceTickets.cityText)),
@@ -113,12 +120,20 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
           <FilterSelect name="hub" label="Hub" value={f.hub} options={hubRows.map((h) => ({ value: h.v!, label: h.v! }))} />
           <FilterSelect name="category" label="Vehicle category" value={f.category} options={[...CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABEL[c] })), { value: "unlinked", label: "Vehicle not in master" }]} />
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            From
+            Raised from
             <input type="date" name="from" defaultValue={f.from} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            To
+            Raised to
             <input type="date" name="to" defaultValue={f.to} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" title="Tickets fixed in this period, whenever they were raised">
+            Resolved from
+            <input type="date" name="rfrom" defaultValue={f.rfrom} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Resolved to
+            <input type="date" name="rto" defaultValue={f.rto} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
           </label>
         </FilterBar>
         {rows.length === 0 ? (
@@ -135,6 +150,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
                 <Th>Hub</Th>
                 <Th>Issue</Th>
                 <Th>Technician</Th>
+                <Th>Resolved</Th>
                 <Th>Status</Th>
               </tr>
             </thead>
@@ -158,6 +174,16 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
                     <span className="line-clamp-2">{t.issueTypes ?? t.issueDescription ?? "-"}</span>
                   </Td>
                   <Td>{t.technicianName ?? "-"}</Td>
+                  <Td className="whitespace-nowrap">
+                    {t.resolvedAt ? (
+                      <>
+                        {formatDate(t.resolvedAt)}
+                        <span className="block text-xs text-muted-foreground">{daysOpen(t.submittedAt, t.resolvedAt)}</span>
+                      </>
+                    ) : (
+                      "-"
+                    )}
+                  </Td>
                   <Td>
                     <StatusBadge value={t.status} label={TICKET_STATUS_LABEL[t.status]} />
                   </Td>

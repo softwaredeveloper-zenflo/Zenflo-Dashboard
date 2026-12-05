@@ -18,6 +18,10 @@ export function ticketFilters(sp: Params) {
     category: first(sp.category),
     from: first(sp.from),
     to: first(sp.to),
+    // Resolved between (India time): the service record for a period,
+    // including tickets raised long before they were fixed.
+    rfrom: first(sp.rfrom),
+    rto: first(sp.rto),
   };
 
   const others: SQL[] = [];
@@ -50,6 +54,11 @@ export function ticketFilters(sp: Params) {
       ),
     );
 
+  const dayStart = (d: string) => new Date(`${d}T00:00:00+05:30`);
+  if (DATE.test(f.rfrom)) others.push(gte(serviceTickets.resolvedAt, dayStart(f.rfrom)));
+  if (DATE.test(f.rto)) others.push(lt(serviceTickets.resolvedAt, new Date(dayStart(f.rto).getTime() + 86400000)));
+  const byResolved = DATE.test(f.rfrom) || DATE.test(f.rto);
+
   const conds = status
     ? [eq(serviceTickets.status, status), ...others]
     : others;
@@ -58,5 +67,7 @@ export function ticketFilters(sp: Params) {
     where: conds.length ? and(...conds) : undefined,
     statsWhere: others.length ? and(...others) : undefined,
     filtered: conds.length > 0,
+    // List newest-resolved first when filtering by resolved date.
+    byResolved,
   };
 }

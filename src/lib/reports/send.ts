@@ -6,6 +6,7 @@ import { getSettings, setSetting } from "@/lib/audit";
 import { DEFAULT_REPORT_TIME, REPORT_ROLES, SETTING_KEYS, type ReportRole } from "@/lib/constants";
 import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
 import type { EmailPayload } from "@/lib/email/template";
+import { formatDate } from "@/lib/utils";
 import { buildDailyReport, dayLabel, istDay, istTime, type DailyReport } from "./daily";
 
 export type ReportRecipient = { name: string; role: ReportRole; email: string };
@@ -59,7 +60,9 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
   // A few plain sentences up top, so the email reads well without the tables.
   const highlights: string[] = [];
   highlights.push(`${num(f.deployed)} of ${num(f.total)} vehicles are deployed (${f.utilisation}%), ${num(f.idle)} are idle (${num(f.idleUnfit)} unfit).`);
-  highlights.push(`${num(t.raised)} service ticket(s) raised and ${num(t.resolved)} resolved today; ${num(t.openNow + t.inProgressNow)} still open.`);
+  highlights.push(
+    `${num(t.raised)} service ticket(s) raised and ${num(t.resolved)} resolved today${t.resolvedEarlier ? ` (${num(t.resolvedEarlier)} of them raised on earlier days)` : ""}; ${num(t.openNow + t.inProgressNow)} still open.`,
+  );
   if (m.requested || m.completed || m.pendingNow) highlights.push(`${num(m.requested)} movement(s) requested, ${num(m.completed)} completed; ${num(m.pendingNow)} waiting for approval.`);
   if (x.submitted || x.pendingNow) highlights.push(`${num(x.submitted)} expense(s) worth ${rupees(x.submittedAmount)} submitted; ${num(x.pendingNow)} (${rupees(x.pendingAmountNow)}) pending approval.`);
 
@@ -95,13 +98,25 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
         title: "Service tickets",
         rows: [
           ["Raised today", num(t.raised)],
-          ["Resolved today", num(t.resolved)],
+          ["Resolved today", `${num(t.resolved)} (${num(t.resolvedSameDay)} raised today, ${num(t.resolvedEarlier)} raised earlier)`],
           ["Open now", `${num(t.openNow)} open, ${num(t.inProgressNow)} in progress`],
           ["Open for more than 3 days", num(t.olderThan3Days)],
           ["This month", `${num(t.raisedMonth)} raised, ${num(t.resolvedMonth)} resolved`],
         ],
         table: { head: ["City", "Raised today", "Resolved today", "Still open"], rows: t.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) },
       },
+      ...(t.resolvedList.length
+        ? [
+            {
+              title: "Tickets resolved today",
+              table: {
+                head: ["Ticket", "Vehicle", "City", "Raised", "Days open", "Technician"],
+                rows: t.resolvedList.slice(0, 30).map((x) => [x.ticketNo, x.vehicle, x.city, formatDate(x.submittedAt), x.daysOpen ? String(x.daysOpen) : "same day", x.technician ?? "-"]),
+              },
+              note: t.resolvedList.length > 30 ? `First 30 of ${num(t.resolved)}. The full list is on the Reports page.` : undefined,
+            },
+          ]
+        : []),
       {
         title: "Vehicle movements",
         rows: [

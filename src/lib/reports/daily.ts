@@ -54,6 +54,7 @@ export async function buildDailyReport(day: string) {
     mvList,
     [tk],
     tkCities,
+    tkResolved,
     [ex],
     exCities,
     [health],
@@ -149,6 +150,8 @@ export async function buildDailyReport(day: string) {
       .select({
         raised: n(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)})`),
         resolved: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)})`),
+        // Of those: raised that same day vs. older tickets finally closed.
+        resolvedSameDay: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)} and ${onDay(serviceTickets.submittedAt, day)})`),
         openNow: n(sql`count(*) filter (where ${serviceTickets.status} = 'open')`),
         inProgressNow: n(sql`count(*) filter (where ${serviceTickets.status} = 'in_progress')`),
         raisedMonth: n(sql`count(*) filter (where ${inMonthOf(serviceTickets.submittedAt, day)})`),
@@ -167,6 +170,24 @@ export async function buildDailyReport(day: string) {
       .groupBy(sql`1`)
       .having(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)}) > 0 or count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}) > 0`)
       .orderBy(sql`2 desc`, sql`1`),
+    // Every ticket resolved on the day (service record), oldest raised first.
+    db
+      .select({
+        id: serviceTickets.id,
+        ticketNo: serviceTickets.ticketNo,
+        vehicle: sql<string>`coalesce(${serviceTickets.registrationText}, ${serviceTickets.chassisText}, '-')`,
+        city: sql<string>`coalesce(nullif(trim(${serviceTickets.cityText}), ''), '-')`,
+        hub: serviceTickets.hubText,
+        issue: serviceTickets.issueTypes,
+        technician: serviceTickets.technicianName,
+        submittedAt: serviceTickets.submittedAt,
+        resolvedAt: serviceTickets.resolvedAt,
+        daysOpen: n(sql`greatest(0, (${serviceTickets.resolvedAt} at time zone 'Asia/Kolkata')::date - (${serviceTickets.submittedAt} at time zone 'Asia/Kolkata')::date)`),
+      })
+      .from(serviceTickets)
+      .where(sql`${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}`)
+      .orderBy(serviceTickets.submittedAt)
+      .limit(200),
     // Expenses.
     db
       .select({
@@ -226,7 +247,7 @@ export async function buildDailyReport(day: string) {
         to: m.to,
       })),
     },
-    tickets: { ...tk, cities: tkCities },
+    tickets: { ...tk, resolvedEarlier: tk.resolved - tk.resolvedSameDay, cities: tkCities, resolvedList: tkResolved },
     expenses: { ...ex, cities: exCities },
     health: {
       ...health,

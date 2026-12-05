@@ -11,9 +11,9 @@ import { Input } from "@/components/ui/form";
 import { requirePage } from "@/lib/auth";
 import { DownloadButton } from "@/components/download-button";
 import { can } from "@/lib/permissions";
-import { buildDailyReport, dailyTrend, dayLabel, istDay, istTime, isValidDay } from "@/lib/reports/daily";
+import { buildDailyReport, dailyTrend, dayLabel, istDay, istTime, isValidDay, type DailyReport } from "@/lib/reports/daily";
 import { getReportConfig } from "@/lib/reports/send";
-import { first, formatDateTime, type SearchParams } from "@/lib/utils";
+import { first, formatDate, formatDateTime, type SearchParams } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -142,7 +142,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
           total={t.raised}
           accent="border-t-amber-500"
           href="/tickets"
-          note={`${num(t.resolved)} resolved on this day · ${num(t.openNow + t.inProgressNow)} open now`}
+          note={`${num(t.resolved)} resolved on this day (${num(t.resolvedEarlier)} from earlier days) · ${num(t.openNow + t.inProgressNow)} open now`}
         />
         <StatCard
           title="Movements requested"
@@ -223,7 +223,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
         <Section
           title="Service tickets"
           lines={[
-            ["Raised / resolved on this day", `${num(t.raised)} / ${num(t.resolved)}`],
+            ["Raised on this day", num(t.raised)],
+            ["Resolved on this day", `${num(t.resolved)} (${num(t.resolvedSameDay)} raised the same day, ${num(t.resolvedEarlier)} raised earlier)`],
             ["Open now", `${num(t.openNow)} open, ${num(t.inProgressNow)} in progress (${num(t.olderThan3Days)} older than 3 days)`],
             ["This month to date", `${num(t.raisedMonth)} raised, ${num(t.resolvedMonth)} resolved`],
           ]}
@@ -258,6 +259,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
         />
       </div>
 
+      <ResolvedTickets day={day} isToday={r.isToday} list={t.resolvedList} total={t.resolved} earlier={t.resolvedEarlier} />
+
       <ReportsShowcase trend={trend} />
 
       <p className="text-xs text-muted-foreground">
@@ -266,6 +269,84 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
         {r.health.expenseSync ? formatDateTime(r.health.expenseSync) : "never"}. {r.health.failedEmails ? `${r.health.failedEmails} email(s) failed to send.` : ""}
       </p>
     </div>
+  );
+}
+
+// Service record: every ticket closed on the day, including ones raised days
+// earlier, with how long each was open and who fixed it.
+function ResolvedTickets({
+  day,
+  isToday,
+  list,
+  total,
+  earlier,
+}: {
+  day: string;
+  isToday: boolean;
+  list: DailyReport["tickets"]["resolvedList"];
+  total: number;
+  earlier: number;
+}) {
+  const avg = list.length ? list.reduce((a, r) => a + r.daysOpen, 0) / list.length : 0;
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <CardTitle>Tickets resolved {isToday ? "today" : "on this day"}</CardTitle>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {total
+              ? `${num(total)} resolved: ${num(total - earlier)} raised the same day, ${num(earlier)} raised on earlier days. Open for ${avg.toFixed(1)} day(s) on average before being fixed.`
+              : "No tickets were resolved on this day."}
+          </p>
+        </div>
+        <Link href={`/tickets?status=resolved&rfrom=${day}&rto=${day}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          Open in Service Tickets
+        </Link>
+      </CardHeader>
+      {list.length ? (
+        <div className="max-h-[28rem] overflow-auto">
+          <Table>
+            <thead className="sticky top-0 z-[1]">
+              <tr>
+                <Th>Ticket</Th>
+                <Th>Vehicle</Th>
+                <Th>City / hub</Th>
+                <Th>Issue</Th>
+                <Th>Raised</Th>
+                <Th className="text-right">Days open</Th>
+                <Th>Technician</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.id}>
+                  <Td>
+                    <Link href={`/tickets/${r.id}`} className="font-medium text-primary hover:underline">
+                      {r.ticketNo}
+                    </Link>
+                  </Td>
+                  <Td className="font-mono text-xs">{r.vehicle}</Td>
+                  <Td>{r.hub ? `${r.city} / ${r.hub}` : r.city}</Td>
+                  <Td className="max-w-[16rem] truncate" title={r.issue ?? undefined}>
+                    {r.issue ?? "-"}
+                  </Td>
+                  <Td className="whitespace-nowrap">{formatDate(r.submittedAt)}</Td>
+                  <Td className="text-right tabular-nums">
+                    {r.daysOpen === 0 ? (
+                      <span className="text-muted-foreground">same day</span>
+                    ) : (
+                      <span className={r.daysOpen > 3 ? "font-medium text-amber-700 dark:text-amber-400" : undefined}>{r.daysOpen}</span>
+                    )}
+                  </Td>
+                  <Td>{r.technician ?? "-"}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      ) : null}
+      {total > list.length ? <p className="px-6 pb-4 text-xs text-muted-foreground">Showing the first {list.length} of {num(total)}. Open in Service Tickets to see all.</p> : null}
+    </Card>
   );
 }
 

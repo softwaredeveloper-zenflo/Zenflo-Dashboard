@@ -82,7 +82,10 @@ export async function syncTicketSheetNow(): Promise<ActionResult> {
   return run(async () => {
     await authorize("tickets", "view");
     const result = await syncTicketsFromSheet({ trigger: "manual" });
-    if (result.inserted) revalidatePath("/dashboard");
+    if (result.inserted || result.updated) {
+      revalidatePath("/dashboard");
+      revalidatePath("/reports");
+    }
     revalidatePath("/tickets");
     revalidatePath("/tickets/sync");
     return { ok: true, data: result };

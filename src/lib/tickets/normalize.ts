@@ -108,6 +108,20 @@ export function normalizeTicket(row: RawTicketRow): { ticket: NormalizedTicket }
   };
 }
 
+// The columns the service team keeps filling in after a response arrives.
+// status is null when "Ticket Status" is blank (no information, change nothing).
+export type SheetProgress = { status: TicketStatus | null; statusText: string | null; closedAt: Date | null; technician: string | null };
+
+export function sheetProgress(row: RawTicketRow): SheetProgress {
+  const statusText = text(get(row, "Ticket Status"));
+  return {
+    status: statusText ? mapStatus(statusText) : null,
+    statusText,
+    closedAt: parseSheetTimestamp(get(row, "Ticket closing date")),
+    technician: text(get(row, "Technician Name")),
+  };
+}
+
 export function ticketNumber(seq: number): string {
   return `Zf-${String(seq).padStart(4, "0")}`;
 }

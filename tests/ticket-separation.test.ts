@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const FILES = ["src/lib/tickets/ingest.ts", "src/lib/tickets/normalize.ts", "src/actions/tickets.ts", "src/app/api/integrations/service-form/route.ts"];
+const FILES = ["src/lib/tickets/ingest.ts", "src/lib/tickets/normalize.ts", "src/lib/tickets/sheet-sync.ts", "src/lib/tickets/sheet-updates.ts", "src/actions/tickets.ts", "src/app/api/integrations/service-form/route.ts"];
 const code = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8").replace(/\/\/.*$/gm, "");
 
 describe("service tickets never change vehicle state", () => {

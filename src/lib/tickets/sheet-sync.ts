@@ -5,16 +5,24 @@
 //
 // Only responses that are not tickets yet go through the normal intake
 // (syncFormResponse): that creates the ticket, logs it in the sync log and
-// emails the service manager. Existing tickets are never changed here.
+// emails the service manager.
+//
+// Existing tickets follow the team's later edits in the sheet ("Ticket
+// Status" Closed / Pending, "Ticket closing date", "Technician Name"), so a
+// ticket closed days after it was raised is counted as resolved on the day it
+// was closed. Rules in ./sheet-updates.ts; an app status change wins.
+// STRICT SEPARATION: ticket rows only, never vehicle state.
 import ExcelJS from "exceljs";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { serviceFormSync, serviceTickets } from "@/db/schema";
-import { getSetting, setSetting } from "../audit";
+import { serviceFormSync, serviceTicketHistory, serviceTickets } from "@/db/schema";
+import { audit, getSetting, setSetting } from "../audit";
 import { SETTING_KEYS } from "../constants";
 import type { SheetSyncResult } from "../import/sheet-sync";
+import { formatDate } from "../utils";
 import { syncFormResponse } from "./ingest";
-import { normalizeTicket, type RawTicketRow } from "./normalize";
+import { normalizeTicket, sheetProgress, type RawTicketRow } from "./normalize";
+import { planSheetUpdate } from "./sheet-updates";
 
 const RESPONSE_SHEET = /form responses/i;
 
@@ -135,8 +143,14 @@ async function runTicketSync(opts: TicketSyncOptions): Promise<SheetSyncResult &
       fresh = fresh.filter((k) => !seen.has(String(k.row.Timestamp)));
     }
 
-    // Dry run: report what would be created, change nothing.
-    if (opts.dryRun) return { ...base, ok: true, unchanged: rows.length - fresh.length, wouldCreate: fresh.map((k) => k.row) };
+    const freshRows = new Set(fresh.map((k) => k.row));
+    const existing = keyed.filter((k) => !freshRows.has(k.row) && (k.ref || k.ticketNo));
+
+    // Dry run: report what would be created / updated, change nothing.
+    if (opts.dryRun) {
+      const updated = await applySheetProgress(existing, true);
+      return { ...base, ok: true, updated, unchanged: rows.length - fresh.length - updated, wouldCreate: fresh.map((k) => k.row) };
+    }
 
     let created = 0;
     let failedNow = 0;
@@ -146,12 +160,101 @@ async function runTicketSync(opts: TicketSyncOptions): Promise<SheetSyncResult &
       if (outcome.ok && outcome.result.status === "created") created++;
       else if (!outcome.ok) failedNow++;
     }
-    result = { ...base, ok: true, inserted: created, unchanged: rows.length - fresh.length, issues: failedNow };
+    const updated = await applySheetProgress(existing, false);
+    result = { ...base, ok: true, inserted: created, updated, unchanged: rows.length - fresh.length - updated, issues: failedNow };
   } catch (e) {
     result = { ...base, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
   await setSetting(db, SETTING_KEYS.ticketSheetLastSync, JSON.stringify(result)).catch(() => {});
   return result;
+}
+
+type Keyed = { row: RawTicketRow; ref: string | null; ticketNo: string | null };
+
+// Applies status / closing date / technician from the sheet to tickets that
+// already exist. Returns how many tickets changed (or would, on a dry run).
+async function applySheetProgress(rows: Keyed[], dryRun: boolean): Promise<number> {
+  const withInfo = rows
+    .map((k) => ({ ...k, sheet: sheetProgress(k.row) }))
+    .filter((k) => k.sheet.status || k.sheet.technician);
+  if (!withInfo.length) return 0;
+
+  const cols = {
+    id: serviceTickets.id,
+    ticketNo: serviceTickets.ticketNo,
+    ref: serviceTickets.sourceRef,
+    status: serviceTickets.status,
+    resolvedAt: serviceTickets.resolvedAt,
+    technicianName: serviceTickets.technicianName,
+  };
+  type Cur = { id: string; ticketNo: string; ref: string; status: (typeof serviceTickets.$inferSelect)["status"]; resolvedAt: Date | null; technicianName: string | null };
+  const byNo = new Map<string, Cur>();
+  const byRef = new Map<string, Cur>();
+  for (let i = 0; i < withInfo.length; i += 500) {
+    const part = withInfo.slice(i, i + 500);
+    const nos = part.map((k) => k.ticketNo).filter((n): n is string => !!n);
+    const refs = part.map((k) => k.ref).filter((r): r is string => !!r);
+    const conds = [nos.length ? inArray(serviceTickets.ticketNo, nos) : undefined, refs.length ? inArray(serviceTickets.sourceRef, refs) : undefined].filter(Boolean);
+    for (const t of await db.select(cols).from(serviceTickets).where(or(...conds))) {
+      byNo.set(t.ticketNo, t);
+      byRef.set(t.ref, t);
+    }
+  }
+  // Tickets whose status a person changed in the app: the app wins for those.
+  const ids = [...byNo.values()].map((t) => t.id);
+  const manual = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    const hist = await db
+      .selectDistinct({ id: serviceTicketHistory.ticketId })
+      .from(serviceTicketHistory)
+      .where(and(inArray(serviceTicketHistory.ticketId, part), isNotNull(serviceTicketHistory.changedBy), isNotNull(serviceTicketHistory.fromStatus)));
+    for (const h of hist) manual.add(h.id);
+  }
+
+  let changed = 0;
+  const done = new Set<string>();
+  for (const k of withInfo) {
+    const cur = (k.ticketNo && byNo.get(k.ticketNo)) || (k.ref && byRef.get(k.ref)) || null;
+    if (!cur || done.has(cur.id)) continue;
+    done.add(cur.id);
+    const plan = planSheetUpdate({ ...cur, manual: manual.has(cur.id) }, k.sheet);
+    if (!plan) continue;
+    changed++;
+    if (dryRun) continue;
+    await db.transaction(async (tx) => {
+      // Re-read under a lock so an edit made in the app meanwhile is respected.
+      const [now] = await tx.select(cols).from(serviceTickets).where(eq(serviceTickets.id, cur.id)).limit(1).for("update");
+      const [hist] = await tx
+        .select({ id: serviceTicketHistory.id })
+        .from(serviceTicketHistory)
+        .where(and(eq(serviceTicketHistory.ticketId, cur.id), isNotNull(serviceTicketHistory.changedBy), isNotNull(serviceTicketHistory.fromStatus)))
+        .limit(1);
+      const p = now ? planSheetUpdate({ ...now, manual: !!hist }, k.sheet) : null;
+      if (!p) return;
+      await tx.update(serviceTickets).set({ status: p.status, resolvedAt: p.resolvedAt, technicianName: p.technicianName }).where(eq(serviceTickets.id, cur.id));
+      if (p.statusChanged) {
+        const bits = [`Ticket Status "${k.sheet.statusText}"`];
+        if (k.sheet.closedAt) bits.push(`closing date ${formatDate(k.sheet.closedAt)}`);
+        if (k.sheet.technician) bits.push(`technician ${k.sheet.technician}`);
+        await tx.insert(serviceTicketHistory).values({
+          ticketId: cur.id,
+          fromStatus: now.status,
+          toStatus: p.status,
+          note: `From the Google Sheet: ${bits.join(", ")}.`,
+          changedBy: null,
+        });
+      }
+      await audit(tx, null, "ticket.sheet_update", "service_ticket", cur.id, {
+        ticketNo: now.ticketNo,
+        from: now.status,
+        to: p.status,
+        resolvedAt: p.resolvedAt?.toISOString() ?? null,
+        technicianName: p.technicianName,
+      });
+    });
+  }
+  return changed;
 }
 
 export async function lastTicketSheetSync(): Promise<SheetSyncResult | null> {
