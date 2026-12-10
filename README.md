@@ -64,7 +64,7 @@ Service tickets (`Form Responses 1`), 578 rows, all imported with their existing
 
 - **Dashboard** numbers are `count(*)` queries on the records at request time (`src/lib/stats.ts`). No stored counters.
 - **Vehicle status:** Business Model, Deployment Status and Condition are three separate columns, changed only from the vehicle page with a reason; each change writes status history and audit rows. If the vehicle has an active assignment, the user must choose to keep or end it.
-- **City / hub** of a vehicle changes only when a movement's arrival is confirmed.
+- **City / hub** of a vehicle changes when a movement is approved (recorded in the vehicle's status history). Confirming arrival completes the movement.
 - **Movement:** raised by chassis number with type (Hub to Hub, Plant to Operation, Operation to Plant, Leasing to Plant), purpose and cost. Type rules are in `src/lib/rules.ts`: Plant movements must start/end at a hub of type Plant; Leasing to Plant needs a Leasing vehicle. One open movement per vehicle.
 - **Approval:** only the account chosen in Settings can approve or reject, including over Admins. Email links open the request behind sign-in; nothing is approved by a link.
 - **Emails** are written to `email_outbox` in the same transaction as the record and sent after commit, with retries and a log (Settings > Email log).

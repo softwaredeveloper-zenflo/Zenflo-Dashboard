@@ -178,7 +178,7 @@ export default async function MovementDetailPage({ params }: { params: Promise<{
           <CardHeader>
             <CardTitle>Confirm arrival</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Confirming arrival updates the vehicle&apos;s official city and hub to {place(r.toCity, r.toHub)} and completes the movement.
+              Confirming arrival completes the movement. The vehicle&apos;s city and hub were set to {place(r.toCity, r.toHub)} when the request was approved.
             </p>
           </CardHeader>
           <CardContent>

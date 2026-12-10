@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, Palette } from "lucide-react";
+import { Building2, Check, Palette } from "lucide-react";
 import * as React from "react";
+import { AppCityBackground, cityEnabled, setCityEnabled } from "@/components/city-scene";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -34,11 +35,13 @@ function applyTheme(key: ThemeKey) {
 export function ThemePicker() {
   const [open, setOpen] = React.useState(false);
   const [current, setCurrent] = React.useState<ThemeKey>("teal");
+  const [city, setCity] = React.useState(true);
   const box = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     const saved = document.documentElement.dataset.theme as ThemeKey | undefined;
     if (saved && THEMES.some((t) => t.key === saved)) setCurrent(saved);
+    setCity(cityEnabled());
   }, []);
 
   React.useEffect(() => {
@@ -98,6 +101,23 @@ export function ThemePicker() {
               {current === t.key ? <Check className="h-4 w-4 text-teal-600" /> : null}
             </button>
           ))}
+          <div className="my-1.5 border-t border-slate-100" />
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={city}
+            onClick={() => {
+              setCity(!city);
+              setCityEnabled(!city);
+            }}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100"
+          >
+            <Building2 className="h-5 w-5 shrink-0 text-slate-500" />
+            <span className="flex-1">3D city background</span>
+            <span className={cn("relative h-5 w-9 rounded-full transition-colors", city ? "bg-teal-600" : "bg-slate-300")}>
+              <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform", city ? "translate-x-[18px]" : "translate-x-0.5")} />
+            </span>
+          </button>
         </div>
       ) : null}
     </div>
@@ -153,6 +173,7 @@ export function LivingArea({ className, children }: { className?: string; childr
 
   return (
     <div className={cn("relative", className)} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+      <AppCityBackground />
       <div aria-hidden className="aurora" />
       <div aria-hidden ref={light} className="cursor-light" />
       <div className="relative z-[1]">{children}</div>

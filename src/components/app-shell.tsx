@@ -19,6 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
 import { signOut } from "@/actions/session";
+import { AiChatWidget } from "@/components/ai-assistant";
 import { LivingArea, ThemePicker } from "@/components/ambient";
 import { cn } from "@/lib/utils";
 
@@ -164,8 +165,9 @@ export function AppShell({
             </button>
           </form>
         </header>
-        <main className="mx-auto w-full max-w-7xl p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl p-4 pb-24 sm:p-6 sm:pb-24">{children}</main>
       </LivingArea>
+      <AiChatWidget firstName={user.fullName.trim().split(/\s+/)[0] || "there"} />
     </div>
   );
 }

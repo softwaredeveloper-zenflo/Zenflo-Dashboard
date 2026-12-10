@@ -1,6 +1,8 @@
+import { MousePointerClick, Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 import { signIn } from "@/actions/session";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { CityScene } from "@/components/city-scene";
 import { Field, Input } from "@/components/ui/form";
 import { Tilt } from "@/components/ui/motion";
 import { getSessionUser } from "@/lib/auth";
@@ -12,40 +14,62 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
   const sp = await searchParams;
   if (await getSessionUser()) redirect("/dashboard");
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[linear-gradient(160deg,#0f172a_0%,#0b1222_55%,#042f2e_100%)] p-4">
-      {/* Drifting light. Blurred once, then only moved (GPU-composited). */}
-      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 h-[28rem] w-[28rem] animate-float rounded-full bg-teal-500/30 blur-3xl" />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -bottom-40 -right-24 h-[32rem] w-[32rem] animate-float rounded-full bg-indigo-500/25 blur-3xl [animation-delay:-4s]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgb(255_255_255/0.035)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.035)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]"
-      />
+    <main className="relative min-h-screen overflow-hidden bg-[radial-gradient(120%_90%_at_50%_100%,#042f2e_0%,#050816_60%)] text-white">
+      {/* Interactive 3D city (falls back to the gradient above without WebGL). */}
+      <CityScene variant="night" className="absolute inset-0" />
+      {/* Vignette so the text and card stay readable over the scene. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgb(5_8_22/0.75)_100%)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-full bg-gradient-to-r from-[#050816]/80 via-[#050816]/20 to-transparent lg:w-2/3" />
 
-      <Tilt className="w-full max-w-sm animate-rise rounded-2xl border border-white/60 bg-white/95 p-7 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.6),inset_0_1px_0_rgb(255_255_255)]">
-        <div className="mb-7 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-teal-300 via-teal-500 to-teal-700 text-lg font-black text-white shadow-[0_1px_0_rgb(255_255_255/0.5)_inset,0_-3px_0_rgb(0_0_0/0.25)_inset,0_8px_18px_-6px_rgb(var(--accent-500)/0.8)]">
-            Z
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold leading-tight">Zenflo Solutions</h1>
-            <p className="text-sm text-muted-foreground">Vehicle &amp; Driver Management</p>
+      <div className="pointer-events-none relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col items-center justify-center gap-10 p-4 lg:flex-row lg:justify-between lg:px-10">
+        <div className="max-w-lg animate-rise text-center lg:text-left">
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-teal-300/30 bg-teal-400/10 px-3 py-1 text-xs font-medium tracking-wide text-teal-200 backdrop-blur">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-teal-300 shadow-[0_0_10px_2px_rgb(94_234_212/0.8)]" />
+            Fleet command · live
+          </p>
+          <h1 className="text-4xl font-black leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
+            Every vehicle.
+            <br />
+            <span className="bg-gradient-to-r from-teal-200 via-cyan-300 to-indigo-400 bg-clip-text text-transparent">Every city. One view.</span>
+          </h1>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
+            Vehicles, drivers, movements, service tickets and expenses for Zenflo Solutions, now with an AI analyst built in.
+          </p>
+          <div className="mt-6 hidden flex-wrap gap-3 text-xs text-slate-400 sm:flex lg:justify-start">
+            <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/10 backdrop-blur">
+              <MousePointerClick className="h-3.5 w-3.5 text-teal-300" aria-hidden /> Move across the city, click to send a pulse
+            </span>
+            <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/10 backdrop-blur">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-300" aria-hidden /> Type to speed up traffic
+            </span>
           </div>
         </div>
-        <ActionForm action={signIn} className="space-y-4">
-          <input type="hidden" name="next" value={first(sp.next)} />
-          <Field label="Email" required>
-            <Input name="email" type="email" autoComplete="username" required />
-          </Field>
-          <Field label="Password" required>
-            <Input name="password" type="password" autoComplete="current-password" required />
-          </Field>
-          <SubmitButton className="w-full">Sign in</SubmitButton>
-        </ActionForm>
-        <p className="mt-4 text-xs text-muted-foreground">Accounts are created by an Admin. Contact your Admin if you cannot sign in.</p>
-      </Tilt>
+
+        <div data-login-card className="pointer-events-auto w-full max-w-sm [perspective:1200px]">
+          <Tilt className="login-card animate-rise rounded-3xl border border-white/25 bg-white/90 p-7 text-slate-900 shadow-[0_40px_100px_-20px_rgb(0_0_0/0.8),0_0_0_1px_rgb(94_234_212/0.15),inset_0_1px_0_rgb(255_255_255)] backdrop-blur-xl [animation-delay:120ms]">
+            <div className="mb-7 flex items-center gap-3">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-teal-300 via-teal-500 to-indigo-600 text-lg font-black text-white shadow-[0_1px_0_rgb(255_255_255/0.5)_inset,0_-3px_0_rgb(0_0_0/0.25)_inset,0_8px_18px_-6px_rgb(var(--accent-500)/0.8)]">
+                Z
+              </span>
+              <div>
+                <h2 className="text-lg font-semibold leading-tight">Zenflo Solutions</h2>
+                <p className="text-sm text-muted-foreground">Vehicle &amp; Driver Management</p>
+              </div>
+            </div>
+            <ActionForm action={signIn} className="space-y-4">
+              <input type="hidden" name="next" value={first(sp.next)} />
+              <Field label="Email" required>
+                <Input name="email" type="email" autoComplete="username" required />
+              </Field>
+              <Field label="Password" required>
+                <Input name="password" type="password" autoComplete="current-password" required />
+              </Field>
+              <SubmitButton className="w-full">Sign in</SubmitButton>
+            </ActionForm>
+            <p className="mt-4 text-xs text-muted-foreground">Accounts are created by an Admin. Contact your Admin if you cannot sign in.</p>
+          </Tilt>
+        </div>
+      </div>
     </main>
   );
 }

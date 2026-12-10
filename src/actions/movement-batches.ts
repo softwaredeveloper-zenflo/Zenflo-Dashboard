@@ -2,11 +2,10 @@
 
 import ExcelJS from "exceljs";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, type DbOrTx } from "@/db";
-import { cities, hubs, movementApprovals, movementBatches, users, vehicleAssignments, vehicleMovements, vehicleStatusHistory, vehicles } from "@/db/schema";
+import { cities, hubs, movementApprovals, movementBatches, users, vehicleAssignments, vehicleMovements, vehicles } from "@/db/schema";
 import { AppError, formObject, run, type ActionResult } from "@/lib/action";
 import { audit, getSettings } from "@/lib/audit";
 import { authorize, authorizeMovementApprover } from "@/lib/auth";
@@ -14,7 +13,7 @@ import { MOVEMENT_TYPE_LABEL, REQUESTABLE_MOVEMENT_TYPES, SETTING_KEYS } from "@
 import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
 import { MAX_BULK, checkBulk, parseVehicleRefs } from "@/lib/movements/bulk";
 import { batchNo, emptyToNull, formatDate, formatInr, movementNo } from "@/lib/utils";
-import { lockSql } from "@/lib/vehicles/locks";
+import { applyMovementToVehicle } from "@/lib/movements/apply";
 
 function revalidateAll(batchId?: string) {
   revalidatePath("/movements");
@@ -276,6 +275,8 @@ export async function decideMovementsBulk(fd: FormData): Promise<ActionResult> {
         .returning();
       if (!done.length) throw new AppError("These requests have already been decided.");
       await tx.insert(movementApprovals).values(done.map((m) => ({ movementId: m.id, approverId: user.id, decision, reason: reason || null })));
+      // Approval updates each vehicle's city and hub in vehicle management.
+      if (decision === "approved") for (const m of done) await applyMovementToVehicle(tx, m, user, "approved");
 
       const info = await tx
         .select({ id: vehicleMovements.id, chassisNo: vehicles.chassisNo, requesterEmail: users.email })
@@ -297,7 +298,7 @@ export async function decideMovementsBulk(fd: FormData): Promise<ActionResult> {
           subject: `${list.length} movement request(s) ${approved ? "approved" : "rejected"}`,
           payload: {
             title: `${list.length} movement request(s) ${approved ? "approved" : "rejected"}`,
-            intro: approved ? "Record the dispatch in the platform when the vehicles leave." : "These requests were rejected.",
+            intro: approved ? "The vehicles' city and hub have been updated. Record the dispatch in the platform when the vehicles leave." : "These requests were rejected.",
             rows: [
               ["Decision by", user.fullName],
               ...((reason ? [[approved ? "Approver note" : "Rejection reason", reason]] : []) as [string, string][]),
@@ -352,13 +353,11 @@ export async function dispatchMovementsBulk(fd: FormData): Promise<ActionResult>
   });
 }
 
-// Confirm several vehicles have arrived: each vehicle's city and hub change here.
+// Confirm several vehicles have arrived. Their city and hub changed on approval.
 export async function confirmArrivalsBulk(fd: FormData): Promise<ActionResult> {
   return run(async () => {
     const user = await authorize("movements", "edit");
     const ids = idsFrom(fd);
-    const fromHub = alias(hubs, "from_hub");
-    const toHub = alias(hubs, "to_hub");
     const done = await db.transaction(async (tx) => {
       const rows = await tx
         .update(vehicleMovements)
@@ -366,23 +365,8 @@ export async function confirmArrivalsBulk(fd: FormData): Promise<ActionResult> {
         .where(and(inArray(vehicleMovements.id, ids), eq(vehicleMovements.status, "in_transit")))
         .returning();
       if (!rows.length) return 0;
-      const names = await tx
-        .select({ id: vehicleMovements.id, fromName: fromHub.name, toName: toHub.name })
-        .from(vehicleMovements)
-        .leftJoin(fromHub, eq(fromHub.id, vehicleMovements.fromHubId))
-        .leftJoin(toHub, eq(toHub.id, vehicleMovements.toHubId))
-        .where(inArray(vehicleMovements.id, rows.map((r) => r.id)));
       for (const m of rows) {
-        const nm = names.find((x) => x.id === m.id);
-        await tx.update(vehicles).set({ cityId: m.toCityId, hubId: m.toHubId, appLocked: lockSql(["cityId"], user), updatedAt: new Date() }).where(eq(vehicles.id, m.vehicleId));
-        await tx.insert(vehicleStatusHistory).values({
-          vehicleId: m.vehicleId,
-          field: "location",
-          oldValue: nm?.fromName ?? null,
-          newValue: nm?.toName ?? null,
-          reason: `Movement ${movementNo(m.seq)} completed`,
-          changedBy: user.id,
-        });
+        await applyMovementToVehicle(tx, m, user, "completed");
         await audit(tx, user.id, "movement.complete", "vehicle_movement", m.id, { number: movementNo(m.seq), vehicleId: m.vehicleId, toCityId: m.toCityId, toHubId: m.toHubId, bulk: true });
       }
       return rows.length;
@@ -390,7 +374,7 @@ export async function confirmArrivalsBulk(fd: FormData): Promise<ActionResult> {
     if (!done) throw new AppError("Only vehicles that are In Transit can be marked as arrived.");
     revalidateAll(String(fd.get("batchId") ?? "") || undefined);
     const skipped = ids.length - done;
-    return { ok: true, message: `${done} arrival(s) confirmed; their city and hub are updated.${skipped ? ` ${skipped} were not In Transit and were left as they were.` : ""}` };
+    return { ok: true, message: `${done} arrival(s) confirmed.${skipped ? ` ${skipped} were not In Transit and were left as they were.` : ""}` };
   });
 }
 

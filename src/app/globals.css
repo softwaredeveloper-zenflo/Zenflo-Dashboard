@@ -816,3 +816,54 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .bento-grow, .bento-ring, .bento-pulse { animation: none !important; }
 }
+
+/* ---------- Zenflo AI floating chat ---------- */
+.ai-fab {
+  background: radial-gradient(circle at 30% 25%, rgb(var(--accent-400)), rgb(var(--accent-600)) 55%, rgb(var(--accent-800)));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset, 0 -3px 0 rgb(0 0 0 / 0.2) inset, 0 12px 28px -8px rgb(var(--accent-600) / 0.8);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms;
+}
+.ai-fab:hover {
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset, 0 -3px 0 rgb(0 0 0 / 0.2) inset, 0 18px 36px -10px rgb(var(--accent-600) / 0.9);
+}
+.ai-fab:active {
+  transform: scale(0.96);
+}
+.ai-fab-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid rgb(var(--accent-400));
+  animation: ai-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+/* Chat wallpaper: a faint dotted pattern, like a messenger background. */
+.ai-chat-bg {
+  background-color: #eef2f6;
+  background-image: radial-gradient(rgb(var(--accent-600) / 0.09) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.ai-typing {
+  display: inline-flex;
+  gap: 4px;
+}
+.ai-typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: rgb(148 163 184);
+  animation: ai-bounce 1.2s ease-in-out infinite;
+}
+.ai-typing i:nth-child(2) { animation-delay: 0.15s; }
+.ai-typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes ai-ring {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+@keyframes ai-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+  30% { transform: translateY(-5px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-fab-ring, .ai-typing i { animation: none; }
+}

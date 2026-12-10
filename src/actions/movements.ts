@@ -1,7 +1,6 @@
 "use server";
 
 import { and, eq, isNull } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import {
@@ -12,7 +11,6 @@ import {
   users,
   vehicleAssignments,
   vehicleMovements,
-  vehicleStatusHistory,
   vehicles,
 } from "@/db/schema";
 import { AppError, formObject, run, type ActionResult } from "@/lib/action";
@@ -20,9 +18,9 @@ import { audit, getSettings } from "@/lib/audit";
 import { authorize, authorizeMovementApprover } from "@/lib/auth";
 import { CATEGORY_LABEL, MOVEMENT_TYPE_LABEL, SETTING_KEYS } from "@/lib/constants";
 import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
+import { applyMovementToVehicle } from "@/lib/movements/apply";
 import { checkMovement } from "@/lib/rules";
 import { emptyToNull, formatDate, formatInr, movementNo } from "@/lib/utils";
-import { lockSql } from "@/lib/vehicles/locks";
 import { movementDecisionSchema, movementSchema } from "@/lib/validation";
 
 export type VehicleLookup = {
@@ -238,6 +236,8 @@ export async function decideMovement(fd: FormData): Promise<ActionResult> {
         decision: v.decision,
         reason: emptyToNull(v.reason),
       });
+      // Approval updates the vehicle's city and hub in vehicle management.
+      if (v.decision === "approved") await applyMovementToVehicle(tx, movement, user, "approved");
       const [requester] = await tx.select({ email: users.email }).from(users).where(eq(users.id, movement.requestedBy)).limit(1);
       const [vehicle] = await tx.select({ chassisNo: vehicles.chassisNo }).from(vehicles).where(eq(vehicles.id, movement.vehicleId)).limit(1);
       const number = movementNo(movement.seq);
@@ -250,7 +250,7 @@ export async function decideMovement(fd: FormData): Promise<ActionResult> {
           payload: {
             title: `Movement request ${number} ${approved ? "approved" : "rejected"}`,
             intro: approved
-              ? "Your request was approved. Record the dispatch in the platform when the vehicle leaves."
+              ? "Your request was approved and the vehicle's city and hub have been updated. Record the dispatch in the platform when the vehicle leaves."
               : "Your request was rejected.",
             rows: [
               ["Request", number],
@@ -273,6 +273,7 @@ export async function decideMovement(fd: FormData): Promise<ActionResult> {
     await flushOutbox();
     revalidatePath("/movements");
     revalidatePath("/approvals");
+    revalidatePath("/vehicles");
     revalidatePath("/dashboard");
   }
   return result;
@@ -298,13 +299,12 @@ export async function dispatchMovement(fd: FormData): Promise<ActionResult> {
   });
 }
 
-// The vehicle's official city and hub change here and nowhere else.
+// Completes the movement. The vehicle's city and hub were already updated on
+// approval; this re-applies them only if the vehicle is not at the destination.
 export async function confirmArrival(fd: FormData): Promise<ActionResult> {
   return run(async () => {
     const user = await authorize("movements", "edit");
     const id = String(fd.get("movementId") ?? "");
-    const fromHub = alias(hubs, "from_hub");
-    const toHub = alias(hubs, "to_hub");
     await db.transaction(async (tx) => {
       const [movement] = await tx
         .update(vehicleMovements)
@@ -313,26 +313,7 @@ export async function confirmArrival(fd: FormData): Promise<ActionResult> {
         .returning();
       if (!movement) throw new AppError("Only a movement that is In Transit can be marked as arrived.");
 
-      const [names] = await tx
-        .select({ fromName: fromHub.name, toName: toHub.name })
-        .from(vehicleMovements)
-        .leftJoin(fromHub, eq(fromHub.id, vehicleMovements.fromHubId))
-        .leftJoin(toHub, eq(toHub.id, vehicleMovements.toHubId))
-        .where(eq(vehicleMovements.id, id))
-        .limit(1);
-
-      await tx
-        .update(vehicles)
-        .set({ cityId: movement.toCityId, hubId: movement.toHubId, appLocked: lockSql(["cityId"], user), updatedAt: new Date() })
-        .where(eq(vehicles.id, movement.vehicleId));
-      await tx.insert(vehicleStatusHistory).values({
-        vehicleId: movement.vehicleId,
-        field: "location",
-        oldValue: names?.fromName ?? null,
-        newValue: names?.toName ?? null,
-        reason: `Movement ${movementNo(movement.seq)} completed`,
-        changedBy: user.id,
-      });
+      await applyMovementToVehicle(tx, movement, user, "completed");
       await audit(tx, user.id, "movement.complete", "vehicle_movement", movement.id, {
         number: movementNo(movement.seq),
         vehicleId: movement.vehicleId,
@@ -344,6 +325,6 @@ export async function confirmArrival(fd: FormData): Promise<ActionResult> {
     revalidatePath("/movements");
     revalidatePath("/vehicles");
     revalidatePath("/dashboard");
-    return { ok: true, message: "Arrival confirmed. The vehicle's city and hub have been updated." };
+    return { ok: true, message: "Arrival confirmed. The movement is complete." };
   });
 }
