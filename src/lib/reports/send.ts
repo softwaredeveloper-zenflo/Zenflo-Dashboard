@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { getSettings, setSetting } from "@/lib/audit";
 import { DEFAULT_REPORT_TIME, REPORT_ROLES, SETTING_KEYS, type ReportRole } from "@/lib/constants";
 import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
-import type { EmailPayload } from "@/lib/email/template";
+import type { EmailPayload, EmailSection } from "@/lib/email/template";
 import { formatDate } from "@/lib/utils";
 import { buildDailyReport, dayLabel, istDay, istTime, type DailyReport } from "./daily";
 
@@ -47,6 +47,54 @@ export async function getReportConfig(): Promise<ReportConfig> {
 
 const num = (v: number) => v.toLocaleString("en-IN");
 const rupees = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
+const shortDay = (d: string) => new Date(`${d}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const signed = (v: number | null) => (v === null ? "-" : v > 0 ? `+${num(v)}` : num(v));
+
+// The Daily Target sheet section (rental operations), when the sheet is set up.
+function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection[] {
+  const lr = tg.lastResult;
+  const out: EmailSection[] = [
+    {
+      title: `Daily targets · Rental operations`,
+      rows: [
+        [`Login target ${shortDay(tg.day)}`, `${num(tg.plan.target)} of ${num(tg.plan.deployed)} deployed (${num(tg.plan.active)} active)`],
+        ...(lr
+          ? ([[`Achieved ${shortDay(lr.day)}`, `${num(lr.achieved)} of ${num(lr.target)} (${lr.pct}%), gap ${signed(lr.gap)}`]] as [string, string][])
+          : []),
+        ["Revenue", `${rupees(tg.plan.revenue)}${tg.plan.onboarding ? ` · ${num(tg.plan.onboarding)} new onboarding` : ""}`],
+        ...(tg.month.days
+          ? ([[`Month to date (${tg.month.days} days)`, `${num(tg.month.achieved)} of ${num(tg.month.target)} logins (${tg.month.pct ?? 0}%) · revenue ${rupees(tg.month.revenue)}`]] as [string, string][])
+          : []),
+      ],
+      table: {
+        head: ["City", "Area manager", "Deployed", "Active", `Target ${shortDay(tg.day)}`, ...(lr ? [`Achieved ${shortDay(lr.day)}`, "Gap", "%"] : []), "Revenue"],
+        rows: tg.cities.map((c) => {
+          const last = lr?.cities.find((x) => x.city === c.city);
+          return [
+            c.city,
+            c.am ?? "-",
+            num(c.deployed),
+            num(c.active),
+            num(c.target),
+            ...(lr ? [last?.achieved === null || last?.achieved === undefined ? "-" : `${num(last.achieved)} / ${num(last.target)}`, signed(last?.gap ?? null), last?.pct === null || last?.pct === undefined ? "-" : `${last.pct}%`] : []),
+            rupees(c.revenue),
+          ];
+        }),
+      },
+      note: tg.exactDay ? "From the Daily Target sheet. A day's achieved logins are known once the next day's sheet is filled." : `The sheet has no block for this day yet; showing ${shortDay(tg.day)}.`,
+    },
+  ];
+  if (tg.hubs.length) {
+    out.push({
+      title: "Parking hubs",
+      table: {
+        head: ["Area manager", "Hub", "Allocated", `Target ${shortDay(tg.day)}`, "Prev. day logins"],
+        rows: tg.hubs.map((x, i) => [tg.hubs[i - 1]?.am === x.am ? "" : (x.am ?? "-"), x.hub, num(x.allocated), num(x.target), x.prevDayLogins === null ? "-" : num(x.prevDayLogins)]),
+      },
+    });
+  }
+  return out;
+}
 
 export function reportEmail(r: DailyReport, recipientName?: string): EmailPayload {
   const f = r.fleet;
@@ -63,6 +111,14 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
   highlights.push(
     `${num(t.raised)} service ticket(s) raised and ${num(t.resolved)} resolved today${t.resolvedEarlier ? ` (${num(t.resolvedEarlier)} of them raised on earlier days)` : ""}; ${num(t.openNow + t.inProgressNow)} still open.`,
   );
+  const tg = r.targets;
+  if (tg?.lastResult) {
+    const lr = tg.lastResult;
+    const behind = lr.cities.find((c) => (c.gap ?? 0) < 0);
+    highlights.push(
+      `Rental logins on ${shortDay(lr.day)}: ${num(lr.achieved)} of ${num(lr.target)} target (${lr.pct}%)${behind ? `, ${behind.city} furthest behind (${signed(behind.gap)})` : ""}; target for ${shortDay(tg.day)} is ${num(tg.plan.target)}.`,
+    );
+  }
   if (m.requested || m.completed || m.pendingNow) highlights.push(`${num(m.requested)} movement(s) requested, ${num(m.completed)} completed; ${num(m.pendingNow)} waiting for approval.`);
   if (x.submitted || x.pendingNow) highlights.push(`${num(x.submitted)} expense(s) worth ${rupees(x.submittedAmount)} submitted; ${num(x.pendingNow)} (${rupees(x.pendingAmountNow)}) pending approval.`);
 
@@ -78,8 +134,20 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
       { label: "Tickets raised today", value: num(t.raised), note: `${num(t.resolved)} resolved today (${resolution})`, tone: "amber" },
       { label: "Movements today", value: num(m.requested), note: `${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval`, tone: "teal" },
       { label: "Expenses today", value: rupees(x.submittedAmount), note: `${num(x.submitted)} submitted · ${rupees(x.monthAmount)} this month`, tone: "green" },
+      ...(tg
+        ? [
+            {
+              label: "Rental logins",
+              value: tg.lastResult ? `${num(tg.lastResult.achieved)} / ${num(tg.lastResult.target)}` : num(tg.plan.target),
+              note: tg.lastResult ? `${tg.lastResult.pct}% on ${shortDay(tg.lastResult.day)} · target ${shortDay(tg.day)}: ${num(tg.plan.target)}` : `Target ${shortDay(tg.day)}`,
+              tone: (tg.lastResult ? (tg.lastResult.pct >= 95 ? "green" : tg.lastResult.pct >= 80 ? "amber" : "red") : "teal") as "green" | "amber" | "red" | "teal",
+            },
+            { label: "Rental revenue", value: rupees(tg.plan.revenue), note: tg.month.days ? `${rupees(tg.month.revenue)} this month` : `For ${shortDay(tg.day)}`, tone: "slate" as const },
+          ]
+        : []),
     ],
     sections: [
+      ...(tg ? targetsSection(tg) : []),
       {
         title: "Fleet",
         rows: [

@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { cities, drivers, emailOutbox, expenses, hubs, movementApprovals, serviceTickets, vehicleAssignments, vehicleMovements, vehicleStatusHistory, vehicles } from "@/db/schema";
 import { getSettings } from "@/lib/audit";
 import { MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
+import { targetsSummaryFor } from "@/lib/targets/summary";
 import { movementNo } from "@/lib/utils";
 
 const TZ = "Asia/Kolkata";
@@ -40,6 +41,8 @@ export function isValidDay(s: string): boolean {
 export type DailyReport = Awaited<ReturnType<typeof buildDailyReport>>;
 
 export async function buildDailyReport(day: string) {
+  // Rental operations targets come from the Daily Target sheet, not the database.
+  const targetsPromise = targetsSummaryFor(day);
   const fromHub = alias(hubs, "from_hub");
   const toHub = alias(hubs, "to_hub");
   const toCity = alias(cities, "to_city");
@@ -255,6 +258,7 @@ export async function buildDailyReport(day: string) {
       ticketSync: syncAt(syncs[SETTING_KEYS.ticketSheetLastSync]),
       expenseSync: syncAt(syncs[SETTING_KEYS.expenseSheetLastSync]),
     },
+    targets: await targetsPromise,
   };
 }
 

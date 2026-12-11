@@ -41,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (showApprovals) nav.push({ key: "approvals", label: "Movement Approval", href: "/approvals", badge: pending });
   if (can(user, "tickets", "view")) nav.push({ key: "tickets", label: "Service Tickets", href: "/tickets" });
   if (can(user, "expenses", "view") || user.isExpenseApprover) nav.push({ key: "expenses", label: "Expense Management", href: "/expenses", badge: pendingExpenses });
+  if (can(user, "targets", "view")) nav.push({ key: "targets", label: "Daily Targets", href: "/targets" });
   if (can(user, "reports", "view")) nav.push({ key: "reports", label: "Reports & Analytics", href: "/reports" });
   if (admin) nav.push({ key: "users", label: "User Management", href: "/users" });
   if (admin) nav.push({ key: "settings", label: "Settings", href: "/settings" });

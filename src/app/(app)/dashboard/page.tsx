@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, Gauge, IndianRupee, MapPin, Route, Truck, UserRound, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Gauge, IndianRupee, MapPin, Route, Target, Truck, UserRound, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Sparkline } from "@/components/bento/spark";
 import { Donut, Figure, LegendRow, SplitBar, Tile } from "@/components/bento/tile";
@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/ui/card";
 import { requirePage } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { dailyTrend, istDay } from "@/lib/reports/daily";
+import { totals as targetTotals } from "@/lib/targets/parse";
+import { tryGetTargets } from "@/lib/targets/source";
 import { attentionStats, driverStats, expenseStats, movementStats, ticketStats, vehicleStats, vehiclesByCity } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -24,9 +26,10 @@ export default async function DashboardPage() {
   const seeMovements = can(user, "movements", "view");
   const seeTickets = can(user, "tickets", "view");
   const seeExpenses = can(user, "expenses", "view") || user.isExpenseApprover;
+  const seeTargets = can(user, "targets", "view");
   const today = istDay();
 
-  const [v, d, m, t, byCity, x, att, trend] = await Promise.all([
+  const [v, d, m, t, byCity, x, att, trend, targets] = await Promise.all([
     seeVehicles ? vehicleStats() : null,
     seeDrivers ? driverStats() : null,
     seeMovements ? movementStats() : null,
@@ -35,6 +38,7 @@ export default async function DashboardPage() {
     seeExpenses ? expenseStats() : null,
     seeVehicles && seeTickets ? attentionStats() : null,
     seeTickets || seeMovements || seeExpenses ? dailyTrend(today, 14) : null,
+    seeTargets ? tryGetTargets() : null,
   ]);
   const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
   const num = (n: number) => n.toLocaleString("en-IN");
@@ -69,6 +73,67 @@ export default async function DashboardPage() {
       <PageHeader title="Main Dashboard" description="Every number is counted live from the vehicle, driver, movement, ticket and expense records. Hover the tiles and charts for detail." />
 
       <div className="grid grid-flow-dense grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12">
+        {/* ---------------- Daily target (rental operations sheet) ---------------- */}
+        {targets ? (
+          <Tile title="Daily target · Rental operations" icon={Target} tone="teal" href="/targets" hrefLabel="Daily targets" className="md:col-span-6 lg:col-span-12">
+            {targets.data ? (
+              (() => {
+                const days = targets.data.days;
+                const block = days[days.length - 1];
+                const tt = targetTotals(block);
+                const prev = targets.data.history[days.length - 2] ?? null;
+                const prevPct = prev && prev.target ? (tt.prevDayLogins / prev.target) * 100 : null;
+                const dayName = new Date(`${block.day}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+                const barMax = Math.max(1, ...block.cities.map((c) => Math.max(c.target, c.prevDayLogins ?? 0)));
+                return (
+                  <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+                      <Figure size="lg" value={num(tt.target)} label={`Login target · ${dayName}`} href="/targets" tone="text-indigo-700" />
+                      <Figure
+                        size="lg"
+                        value={num(tt.prevDayLogins)}
+                        label={prevPct === null ? "Previous day logins" : `Prev. day logins · ${prevPct.toFixed(0)}% of target`}
+                        href="/targets"
+                        tone={prevPct === null ? undefined : prevPct >= 95 ? "text-teal-700" : prevPct >= 80 ? "text-amber-600" : "text-red-600"}
+                      />
+                      <Figure size="lg" value={`${tt.deployed ? Math.round((tt.active / tt.deployed) * 100) : 0}%`} label={`Active ÷ deployed (${num(tt.active)}/${num(tt.deployed)})`} href="/targets" />
+                      <Figure size="lg" value={rupees(tt.revenue)} label="Revenue" href="/targets" tone="text-violet-700" />
+                    </div>
+                    <div>
+                      <div className="mb-2 flex gap-4 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-sm" style={{ background: C.indigo }} />
+                          Target {dayName}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-sm" style={{ background: C.teal }} />
+                          Logins previous day
+                        </span>
+                      </div>
+                      <ul className="space-y-2">
+                        {block.cities.map((c) => (
+                          <li key={c.city} className="grid grid-cols-[6rem_minmax(0,1fr)_5.5rem] items-center gap-3 text-xs">
+                            <span className="truncate font-medium text-slate-700">{c.city}</span>
+                            <span className="space-y-0.5">
+                              <span className="bento-grow block h-1.5 rounded-full" style={{ width: `${(c.target / barMax) * 100}%`, background: C.indigo }} />
+                              <span className="bento-grow block h-1.5 rounded-full" style={{ width: `${((c.prevDayLogins ?? 0) / barMax) * 100}%`, background: C.teal }} />
+                            </span>
+                            <span className="text-right tabular-nums text-muted-foreground">
+                              <span className="font-semibold text-slate-900">{num(c.target)}</span> · {c.prevDayLogins === null ? "-" : num(c.prevDayLogins)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <p className="text-sm text-muted-foreground">{targets.error}</p>
+            )}
+          </Tile>
+        ) : null}
+
         {/* ---------------- Fleet hero ---------------- */}
         {v ? (
           <Tile title="Fleet overview" icon={Truck} tone="indigo" href="/vehicles" hrefLabel="All vehicles" className="md:col-span-6 lg:col-span-7 lg:row-span-2">
@@ -342,7 +407,7 @@ export default async function DashboardPage() {
         cities={byCity}
       />
 
-      {!v && !d && !m && !t && !x ? (
+      {!v && !d && !m && !t && !x && !targets ? (
         <p className="text-sm text-muted-foreground">Your account has dashboard access but no module permissions yet. Ask an Admin to grant them.</p>
       ) : null}
     </div>

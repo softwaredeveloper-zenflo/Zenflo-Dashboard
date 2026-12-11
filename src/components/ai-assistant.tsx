@@ -12,7 +12,7 @@ const SUGGESTIONS = [
   "How many vehicles are idle and unfit, by city?",
   "Summarise the open service tickets",
   "Which city spent the most on expenses this month?",
-  "Show movements awaiting approval",
+  "Did we hit yesterday's login target?",
   "Tickets raised vs resolved in the last 30 days",
 ];
 
@@ -30,6 +30,7 @@ const TOOL_LABEL: Record<string, string> = {
   expenses_breakdown: "expenses",
   daily_trend: "trend",
   daily_report: "daily report",
+  daily_targets: "daily targets",
 };
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -127,7 +128,7 @@ export function AiChatWidget({ firstName }: { firstName: string }) {
         aria-hidden={!open}
         data-no-pulse
         className={cn(
-          "fixed z-50 flex flex-col overflow-hidden bg-[#f0f4f8] shadow-[0_30px_80px_-20px_rgb(15_23_42/0.55),0_0_0_1px_rgb(15_23_42/0.06)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "ai-window fixed z-50 flex flex-col overflow-hidden bg-[#f0f4f8] shadow-[0_30px_80px_-20px_rgb(15_23_42/0.55),0_0_0_1px_rgb(15_23_42/0.06)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           "inset-0 sm:inset-auto sm:bottom-24 sm:right-6 sm:h-[min(620px,calc(100vh-8rem))] sm:w-[390px] sm:rounded-2xl",
           "origin-bottom-right",
           open ? "visible translate-y-0 scale-100 opacity-100" : "pointer-events-none invisible translate-y-4 scale-95 opacity-0",
@@ -205,7 +206,7 @@ export function AiChatWidget({ firstName }: { firstName: string }) {
 
         {/* Composer */}
         <form
-          className="flex items-end gap-2 border-t border-slate-200/70 bg-[#f0f4f8] p-2.5"
+          className="ai-composer flex items-end gap-2 border-t border-slate-200/70 bg-[#f0f4f8] p-2.5"
           onSubmit={(e) => {
             e.preventDefault();
             ask(input);

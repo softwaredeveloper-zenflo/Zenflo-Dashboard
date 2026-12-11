@@ -94,7 +94,7 @@ export function PageHeader({ title, description, children }: { title: string; de
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-700 bg-clip-text text-2xl font-semibold tracking-tight text-transparent">{title}</h1>
+        <h1 className="page-title bg-gradient-to-r from-slate-900 via-slate-800 to-teal-700 bg-clip-text text-2xl font-semibold tracking-tight text-transparent">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}

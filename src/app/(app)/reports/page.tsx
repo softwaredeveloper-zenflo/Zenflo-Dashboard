@@ -3,6 +3,7 @@ import Link from "next/link";
 import { sendDailyReportNow, sendDailyReportToMe } from "@/actions/reports";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ReportTrend } from "@/components/report-trend";
+import { TargetsReport } from "@/components/targets-report";
 import { ReportsShowcase } from "@/components/showcases";
 import { StatCard } from "@/components/stat-card";
 import { buttonVariants } from "@/components/ui/button";
@@ -160,6 +161,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
           note={`${num(x.submitted)} expense(s) · ${rupees(x.monthAmount)} this month`}
         />
       </section>
+
+      {r.targets ? <TargetsReport tg={r.targets} /> : null}
 
       <Card>
         <CardHeader className="pb-2">

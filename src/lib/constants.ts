@@ -95,6 +95,7 @@ export const MODULES = [
   "movements",
   "tickets",
   "expenses",
+  "targets",
   "reports",
 ] as const;
 export type Module = (typeof MODULES)[number];
@@ -106,6 +107,7 @@ export const MODULE_LABEL: Record<Module, string> = {
   movements: "Vehicle Movement",
   tickets: "Service Tickets",
   expenses: "Expense Management",
+  targets: "Daily Targets",
   reports: "Reports & Analytics",
 };
 

@@ -10,6 +10,7 @@ import {
   Menu,
   Receipt,
   Settings,
+  Target,
   Truck,
   UserCog,
   Users,
@@ -20,7 +21,7 @@ import { usePathname } from "next/navigation";
 import * as React from "react";
 import { signOut } from "@/actions/session";
 import { AiChatWidget } from "@/components/ai-assistant";
-import { LivingArea, ThemePicker } from "@/components/ambient";
+import { LivingArea, ModeToggle, ThemePicker } from "@/components/ambient";
 import { cn } from "@/lib/utils";
 
 const ICONS = {
@@ -32,6 +33,7 @@ const ICONS = {
   approvals: ClipboardCheck,
   tickets: Wrench,
   expenses: Receipt,
+  targets: Target,
   reports: BarChart3,
   users: UserCog,
   settings: Settings,
@@ -154,6 +156,7 @@ export function AppShell({
           </button>
           <p className="flex-1 truncate text-sm font-medium text-slate-500">Vehicle &amp; Driver Management Platform</p>
           <span className="hidden text-sm text-slate-500 lg:inline">{user.email}</span>
+          <ModeToggle />
           <ThemePicker />
           <form action={signOut}>
             <button

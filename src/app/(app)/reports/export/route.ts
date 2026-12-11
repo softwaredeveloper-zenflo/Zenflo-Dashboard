@@ -280,6 +280,7 @@ export async function GET(req: Request) {
   type Rs = (typeof t.resolvedList)[number];
   type Ex = (typeof x.cities)[number];
   type Tr = (typeof trend)[number];
+  type Tg = NonNullable<typeof r.targets>["cities"][number];
 
   return xlsxResponse({
     filename: `zenflo-daily-report-for-${day}`,
@@ -371,6 +372,25 @@ export async function GET(req: Request) {
           },
         ],
       },
+      ...(r.targets
+        ? [
+            {
+              name: "Daily targets",
+              rows: r.targets.cities,
+              cols: [
+                { header: "City", value: (c: Tg) => c.city, width: 16 },
+                { header: "Area manager", value: (c: Tg) => c.am ?? "", width: 18 },
+                { header: "Deployed", value: (c: Tg) => c.deployed, type: "number" as const },
+                { header: "Active", value: (c: Tg) => c.active, type: "number" as const },
+                { header: `Target ${r.targets.day}`, value: (c: Tg) => c.target, type: "number" as const, width: 18 },
+                { header: `Achieved ${r.targets.lastResult?.day ?? ""}`, value: (c: Tg) => r.targets!.lastResult?.cities.find((x) => x.city === c.city)?.achieved ?? null, type: "number" as const, width: 20 },
+                { header: `Target ${r.targets.lastResult?.day ?? ""}`, value: (c: Tg) => r.targets!.lastResult?.cities.find((x) => x.city === c.city)?.target ?? null, type: "number" as const, width: 18 },
+                { header: "Achievement %", value: (c: Tg) => r.targets!.lastResult?.cities.find((x) => x.city === c.city)?.pct ?? null, type: "number" as const, width: 16 },
+                { header: "Revenue", value: (c: Tg) => c.revenue, type: "number" as const },
+              ],
+            },
+          ]
+        : []),
       {
         name: "14-day trend",
         rows: trend,

@@ -1,9 +1,9 @@
 "use client";
 
-import { Building2, Check, Palette } from "lucide-react";
+import { Building2, Check, Moon, Palette, Sun } from "lucide-react";
 import * as React from "react";
 import { AppCityBackground, cityEnabled, setCityEnabled } from "@/components/city-scene";
-import { THEME_STORAGE_KEY } from "@/lib/theme";
+import { MODE_STORAGE_KEY, THEME_STORAGE_KEY } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 // ---------- Theme ----------
@@ -121,6 +121,48 @@ export function ThemePicker() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+// ---------- Light / dark mode ----------
+
+type Mode = "light" | "dark";
+
+export function ModeToggle() {
+  const [mode, setMode] = React.useState<Mode>("light");
+
+  React.useEffect(() => {
+    setMode(document.documentElement.dataset.mode === "dark" ? "dark" : "light");
+  }, []);
+
+  function flip() {
+    const next: Mode = mode === "dark" ? "light" : "dark";
+    setMode(next);
+    const set = () => {
+      document.documentElement.dataset.mode = next;
+    };
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (doc.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) doc.startViewTransition(set);
+    else set();
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, next);
+    } catch {
+      // Private mode: applies for this visit only.
+    }
+  }
+
+  const dark = mode === "dark";
+  return (
+    <button
+      type="button"
+      onClick={flip}
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      title={dark ? "Light mode" : "Dark mode"}
+      className="group relative inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white shadow-elev-1 transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-elev-2"
+    >
+      <Sun className={cn("absolute h-4 w-4 text-amber-500 transition-all duration-500", dark ? "rotate-90 scale-0 opacity-0" : "rotate-0 scale-100 opacity-100")} />
+      <Moon className={cn("absolute h-4 w-4 text-indigo-300 transition-all duration-500", dark ? "rotate-0 scale-100 opacity-100" : "-rotate-90 scale-0 opacity-0")} />
+    </button>
   );
 }
 

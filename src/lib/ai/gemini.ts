@@ -138,6 +138,7 @@ const TOPICS: { re: RegExp; tool: string; title: string }[] = [
   { re: /movement|transfer|transit|approv/i, tool: "movement_overview", title: "Movements" },
   { re: /ticket|service|repair|issue/i, tool: "ticket_overview", title: "Service tickets" },
   { re: /expense|spend|spent|cost|₹|rupee|amount|money/i, tool: "expense_overview", title: "Expenses" },
+  { re: /target|login|utili[sz]ation|achiev|rental|onboard/i, tool: "daily_targets", title: "Daily targets" },
 ];
 
 const label = (k: string) => k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()).replace(/(\d)w\b/i, "$1W");
@@ -151,7 +152,8 @@ async function fallback(user: SessionUser, question: string, tools: ReturnType<t
   }
   const sections = await Promise.all(
     picked.map(async (t) => {
-      const data = (await runTool(tools, t.tool, {}, user)) as Record<string, unknown>;
+      const raw = (await runTool(tools, t.tool, {}, user)) as Record<string, unknown>;
+      const data = (raw && typeof raw.totals === "object" ? raw.totals : raw) as Record<string, unknown>;
       const rows = Object.entries(data ?? {})
         .filter(([, v]) => typeof v === "number")
         .map(([k, v]) => `| ${label(k)} | ${/amount|total|month/i.test(k) && t.tool === "expense_overview" ? `₹${Math.round(v as number).toLocaleString("en-IN")}` : (v as number).toLocaleString("en-IN")} |`);

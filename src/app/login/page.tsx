@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
           </p>
           <div className="mt-6 hidden flex-wrap gap-3 text-xs text-slate-400 sm:flex lg:justify-start">
             <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/10 backdrop-blur">
-              <MousePointerClick className="h-3.5 w-3.5 text-teal-300" aria-hidden /> Move across the city, click to send a pulse
+              <MousePointerClick className="h-3.5 w-3.5 text-teal-300" aria-hidden /> Move to look around, click the city to fly there
             </span>
             <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/10 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-indigo-300" aria-hidden /> Type to speed up traffic

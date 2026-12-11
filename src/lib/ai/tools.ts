@@ -9,6 +9,8 @@ import type { Module } from "@/lib/constants";
 import { can } from "@/lib/permissions";
 import { buildDailyReport, dailyTrend, istDay, isValidDay } from "@/lib/reports/daily";
 import { attentionStats, driverStats, expenseStats, movementStats, ticketStats, vehicleStats, vehiclesByCity } from "@/lib/stats";
+import { totals as targetTotals } from "@/lib/targets/parse";
+import { getTargets } from "@/lib/targets/source";
 import { movementNo } from "@/lib/utils";
 
 type Args = Record<string, unknown>;
@@ -307,6 +309,54 @@ const TOOLS: Tool[] = [
     parameters: { type: "object", properties: { days: { type: "integer", description: "1-90, default 14" } } },
     allowed: (u) => can(u, "tickets", "view") || can(u, "movements", "view") || can(u, "expenses", "view"),
     run: (a) => dailyTrend(istDay(), Math.min(90, Math.max(1, Math.floor(Number(a.days) || 14)))),
+  },
+  {
+    name: "daily_targets",
+    description:
+      "Rental operations daily targets from the Daily Target Google Sheet: per city (Delhi, Gurgaon, Noida, Bangalore) area manager, deployed and active vehicles, login target, achieved logins, previous-day logins, onboarding and revenue; parking-hub targets; and day-by-day history of target vs achieved. Achieved for a day is known once the next day's sheet is filled.",
+    parameters: {
+      type: "object",
+      properties: {
+        day: { type: "string", description: "YYYY-MM-DD; default the latest day in the sheet" },
+        historyDays: { type: "integer", description: "How many days of history to include, 1-60 (default 14)" },
+      },
+    },
+    allowed: perm("targets"),
+    run: async (a) => {
+      const data = await getTargets();
+      const want = str(a.day);
+      const i = want ? data.days.findIndex((d) => d.day === want) : data.days.length - 1;
+      if (i < 0) return { error: `No sheet block for ${want}.`, availableFrom: data.days[0]?.day, availableTo: data.days.at(-1)?.day };
+      const b = data.days[i];
+      const h = data.history[i];
+      const n = Math.min(60, Math.max(1, Math.floor(Number(a.historyDays) || 14)));
+      // The most recent day whose result is known, worked out per city so
+      // the model never has to pair targets and logins across days itself.
+      let k = i;
+      while (k >= 0 && data.history[k].achieved === null) k--;
+      const done = k >= 0 ? data.history[k] : null;
+      const lastResult = done
+        ? {
+            day: done.day,
+            target: done.target,
+            achieved: done.achieved,
+            gap: (done.achieved ?? 0) - done.target,
+            achievementPct: done.target ? Math.round(((done.achieved ?? 0) / done.target) * 1000) / 10 : null,
+            citiesMostBehindFirst: Object.entries(done.cities)
+              .map(([city, c]) => ({ city, target: c.target, achieved: c.achieved, gap: (c.achieved ?? 0) - c.target, achievementPct: c.target ? Math.round(((c.achieved ?? 0) / c.target) * 1000) / 10 : null }))
+              .sort((x, y) => x.gap - y.gap),
+          }
+        : null;
+      return {
+        day: b.day,
+        latestDayInSheet: data.days.at(-1)?.day,
+        lastKnownResult: lastResult,
+        totals: { ...targetTotals(b), achieved: h.achieved },
+        cities: b.cities.map((c) => ({ ...c, achieved: h.cities[c.city]?.achieved ?? null })),
+        hubs: b.hubs,
+        history: data.history.slice(Math.max(0, i - n + 1), i + 1).map(({ cities, ...r }) => ({ ...r, cities })),
+      };
+    },
   },
   {
     name: "daily_report",
