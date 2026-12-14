@@ -1,6 +1,7 @@
 import { ArrowUpRight, Target } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/card";
+import { noTargetNote, RENT_NOTE } from "@/lib/targets/parse";
 import type { TargetsSummary } from "@/lib/targets/summary";
 import { cn } from "@/lib/utils";
 
@@ -12,16 +13,32 @@ const tone = (p: number | null) => (p === null ? "text-slate-400" : p >= 95 ? "t
 // "Daily targets" block of the Reports page (the email carries the same figures).
 export function TargetsReport({ tg }: { tg: TargetsSummary }) {
   const lr = tg.lastResult;
+  const noTarget = tg.plan.target <= 0;
+  const m = tg.month;
   const figures = [
-    { label: `Login target · ${shortDay(tg.day)}`, value: num(tg.plan.target), note: `of ${num(tg.plan.deployed)} deployed · ${num(tg.plan.active)} active`, cls: "text-indigo-700" },
+    noTarget
+      ? { label: `Login target · ${shortDay(tg.day)}`, value: "Not set", note: noTargetNote(tg.day), cls: "text-slate-400" }
+      : { label: `Login target · ${shortDay(tg.day)}`, value: num(tg.plan.target), note: `of ${num(tg.plan.deployed)} deployed · ${num(tg.plan.active)} fit · ${num(tg.plan.unfit)} unfit`, cls: "text-indigo-700" },
     lr
       ? { label: `Achieved · ${shortDay(lr.day)}`, value: `${num(lr.achieved)} / ${num(lr.target)}`, note: `${lr.pct}% of target · gap ${lr.gap > 0 ? "+" : ""}${num(lr.gap)}`, cls: tone(lr.pct) }
       : { label: "Achieved", value: "Pending", note: "Known once the next day's sheet is filled", cls: "text-slate-400" },
-    { label: "Revenue", value: rupees(tg.plan.revenue), note: tg.plan.onboarding ? `${num(tg.plan.onboarding)} new onboarding` : "No new onboarding", cls: "text-violet-700" },
+    noTarget
+      ? { label: `Target revenue · ${shortDay(tg.day)}`, value: "Not set", note: "No login target for this day", cls: "text-slate-400" }
+      : { label: `Target revenue · ${shortDay(tg.day)}`, value: rupees(tg.plan.targetRevenue), note: `Login target × rent (${RENT_NOTE})`, cls: "text-indigo-700" },
+    lr
+      ? {
+          label: `Actual revenue · ${shortDay(lr.day)}`,
+          value: rupees(lr.actualRevenue),
+          note: `of ${rupees(lr.targetRevenue)} target · gap ${lr.actualRevenue - lr.targetRevenue >= 0 ? "+" : "−"}${rupees(Math.abs(lr.actualRevenue - lr.targetRevenue))}`,
+          cls: tone(lr.pct),
+        }
+      : { label: "Actual revenue", value: "Pending", note: "Achieved logins × rent, once known", cls: "text-slate-400" },
     {
       label: "Month to date",
       value: tg.month.pct === null ? "-" : `${tg.month.pct}%`,
-      note: `${num(tg.month.achieved)} of ${num(tg.month.target)} logins · ${rupees(tg.month.revenue)}`,
+      note:
+        `${num(m.achieved)} of ${num(m.target)} logins · ${rupees(m.actualRevenue)} of ${rupees(m.targetRevenue)} revenue` +
+        (m.noTargetDays ? ` · plus ${rupees(m.noTargetRevenue)} (${num(m.noTargetLogins)} logins) on ${m.noTargetDays} day${m.noTargetDays > 1 ? "s" : ""} without a target` : ""),
       cls: tone(tg.month.pct),
     },
   ];
@@ -38,7 +55,7 @@ export function TargetsReport({ tg }: { tg: TargetsSummary }) {
       </CardHeader>
       <CardContent className="space-y-5">
         {!tg.exactDay ? <p className="text-xs text-amber-700">The sheet has no block for this day yet; showing {shortDay(tg.day)}.</p> : null}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           {figures.map((f) => (
             <div key={f.label} className="rounded-xl border border-slate-200/70 bg-white/70 px-3 py-2.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{f.label}</p>
@@ -53,7 +70,8 @@ export function TargetsReport({ tg }: { tg: TargetsSummary }) {
               <Th>City</Th>
               <Th>Area manager</Th>
               <Th className="text-right">Deployed</Th>
-              <Th className="text-right">Active</Th>
+              <Th className="text-right">Active (fit)</Th>
+              <Th className="text-right">Unfit</Th>
               <Th className="text-right">Target {shortDay(tg.day)}</Th>
               {lr ? (
                 <>
@@ -62,7 +80,13 @@ export function TargetsReport({ tg }: { tg: TargetsSummary }) {
                   <Th className="text-right">%</Th>
                 </>
               ) : null}
-              <Th className="text-right">Revenue</Th>
+              <Th className="text-right">Target revenue</Th>
+              {lr ? (
+                <>
+                  <Th className="text-right">Actual revenue {shortDay(lr.day)}</Th>
+                  <Th className="text-right">Revenue gap</Th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -74,7 +98,8 @@ export function TargetsReport({ tg }: { tg: TargetsSummary }) {
                   <Td className="text-muted-foreground">{c.am ?? "-"}</Td>
                   <Td className="text-right tabular-nums">{num(c.deployed)}</Td>
                   <Td className="text-right tabular-nums">{num(c.active)}</Td>
-                  <Td className="text-right font-semibold tabular-nums">{num(c.target)}</Td>
+                  <Td className={cn("text-right tabular-nums", c.unfit > 0 ? "font-medium text-red-600" : "text-muted-foreground")}>{num(c.unfit)}</Td>
+                  <Td className="text-right font-semibold tabular-nums">{c.target > 0 ? num(c.target) : <span className="text-slate-400">Not set</span>}</Td>
                   {lr ? (
                     <>
                       <Td className="text-right tabular-nums">{last?.achieved == null ? "-" : `${num(last.achieved)} / ${num(last.target)}`}</Td>
@@ -82,7 +107,20 @@ export function TargetsReport({ tg }: { tg: TargetsSummary }) {
                       <Td className={cn("text-right tabular-nums", tone(last?.pct ?? null))}>{last?.pct == null ? "-" : `${last.pct}%`}</Td>
                     </>
                   ) : null}
-                  <Td className="text-right tabular-nums">{rupees(c.revenue)}</Td>
+                  <Td className="text-right tabular-nums">{c.target > 0 ? rupees(c.targetRevenue) : <span className="text-slate-400">Not set</span>}</Td>
+                  {lr ? (
+                    <>
+                      <Td className="text-right tabular-nums">{last?.actualRevenue == null ? "-" : rupees(last.actualRevenue)}</Td>
+                      {(() => {
+                        const g = last?.actualRevenue == null || !last.target ? null : last.actualRevenue - last.targetRevenue;
+                        return (
+                          <Td className={cn("text-right tabular-nums", g === null ? "text-slate-400" : g < 0 ? "text-red-600" : "text-teal-700")}>
+                            {g === null ? "-" : `${g < 0 ? "−" : "+"}${rupees(Math.abs(g))}`}
+                          </Td>
+                        );
+                      })()}
+                    </>
+                  ) : null}
                 </tr>
               );
             })}

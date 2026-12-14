@@ -3,7 +3,8 @@
 // dashboard, the Daily Targets page and the AI share one download.
 import { parseTargets, type TargetsData } from "./parse";
 
-const TTL_MS = 5 * 60_000;
+// Short, so edits in the sheet show up within a minute.
+const TTL_MS = 60_000;
 let cache: { at: number; data: TargetsData } | null = null;
 let inflight: Promise<TargetsData> | null = null;
 

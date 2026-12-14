@@ -8,6 +8,7 @@ import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
 import type { EmailPayload, EmailSection } from "@/lib/email/template";
 import { formatDate } from "@/lib/utils";
 import { buildDailyReport, dayLabel, istDay, istTime, type DailyReport } from "./daily";
+import { noTargetNote, RENT_NOTE } from "@/lib/targets/parse";
 
 export type ReportRecipient = { name: string; role: ReportRole; email: string };
 export type ReportConfig = { recipients: ReportRecipient[]; time: string; enabled: boolean; lastSent: LastSent | null };
@@ -48,6 +49,7 @@ export async function getReportConfig(): Promise<ReportConfig> {
 const num = (v: number) => v.toLocaleString("en-IN");
 const rupees = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 const shortDay = (d: string) => new Date(`${d}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const signedRupees = (v: number) => `${v < 0 ? "−" : "+"}${rupees(Math.abs(v))}`;
 const signed = (v: number | null) => (v === null ? "-" : v > 0 ? `+${num(v)}` : num(v));
 
 // The Daily Target sheet section (rental operations), when the sheet is set up.
@@ -57,17 +59,27 @@ function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection[]
     {
       title: `Daily targets · Rental operations`,
       rows: [
-        [`Login target ${shortDay(tg.day)}`, `${num(tg.plan.target)} of ${num(tg.plan.deployed)} deployed (${num(tg.plan.active)} active)`],
+        [`Login target ${shortDay(tg.day)}`, tg.plan.target > 0 ? `${num(tg.plan.target)} of ${num(tg.plan.deployed)} deployed (${num(tg.plan.active)} fit, ${num(tg.plan.unfit)} unfit)` : noTargetNote(tg.day)],
         ...(lr
           ? ([[`Achieved ${shortDay(lr.day)}`, `${num(lr.achieved)} of ${num(lr.target)} (${lr.pct}%), gap ${signed(lr.gap)}`]] as [string, string][])
           : []),
-        ["Revenue", `${rupees(tg.plan.revenue)}${tg.plan.onboarding ? ` · ${num(tg.plan.onboarding)} new onboarding` : ""}`],
+        [`Target revenue ${shortDay(tg.day)}`, tg.plan.target > 0 ? `${rupees(tg.plan.targetRevenue)} (login target × rent: ${RENT_NOTE})` : "Not set"],
+        ...(lr
+          ? ([[`Actual revenue ${shortDay(lr.day)}`, `${rupees(lr.actualRevenue)} of ${rupees(lr.targetRevenue)} target, gap ${signedRupees(lr.actualRevenue - lr.targetRevenue)}`]] as [string, string][])
+          : []),
+        ...(tg.plan.onboarding ? ([["Onboarding", `${num(tg.plan.onboarding)} new`]] as [string, string][]) : []),
         ...(tg.month.days
-          ? ([[`Month to date (${tg.month.days} days)`, `${num(tg.month.achieved)} of ${num(tg.month.target)} logins (${tg.month.pct ?? 0}%) · revenue ${rupees(tg.month.revenue)}`]] as [string, string][])
+          ? ([
+              [
+                `Month to date (${tg.month.days} days)`,
+                `${num(tg.month.achieved)} of ${num(tg.month.target)} logins (${tg.month.pct ?? 0}%) · revenue ${rupees(tg.month.actualRevenue)} of ${rupees(tg.month.targetRevenue)}` +
+                  (tg.month.noTargetDays ? ` · plus ${rupees(tg.month.noTargetRevenue)} (${num(tg.month.noTargetLogins)} logins) on ${tg.month.noTargetDays} day(s) without a target` : ""),
+              ],
+            ] as [string, string][])
           : []),
       ],
       table: {
-        head: ["City", "Area manager", "Deployed", "Active", `Target ${shortDay(tg.day)}`, ...(lr ? [`Achieved ${shortDay(lr.day)}`, "Gap", "%"] : []), "Revenue"],
+        head: ["City", "Area manager", "Deployed", "Active (fit)", "Unfit", `Target ${shortDay(tg.day)}`, ...(lr ? [`Achieved ${shortDay(lr.day)}`, "Gap", "%"] : []), "Target revenue", ...(lr ? [`Actual revenue ${shortDay(lr.day)}`, "Revenue gap"] : [])],
         rows: tg.cities.map((c) => {
           const last = lr?.cities.find((x) => x.city === c.city);
           return [
@@ -75,9 +87,16 @@ function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection[]
             c.am ?? "-",
             num(c.deployed),
             num(c.active),
-            num(c.target),
+            num(c.unfit),
+            c.target > 0 ? num(c.target) : "Not set",
             ...(lr ? [last?.achieved === null || last?.achieved === undefined ? "-" : `${num(last.achieved)} / ${num(last.target)}`, signed(last?.gap ?? null), last?.pct === null || last?.pct === undefined ? "-" : `${last.pct}%`] : []),
-            rupees(c.revenue),
+            c.target > 0 ? rupees(c.targetRevenue) : "Not set",
+            ...(lr
+              ? [
+                  last?.actualRevenue == null ? "-" : rupees(last.actualRevenue),
+                  last?.actualRevenue == null || !last.target ? "-" : signedRupees(last.actualRevenue - last.targetRevenue),
+                ]
+              : []),
           ];
         }),
       },
@@ -88,8 +107,8 @@ function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection[]
     out.push({
       title: "Parking hubs",
       table: {
-        head: ["Area manager", "Hub", "Allocated", `Target ${shortDay(tg.day)}`, "Prev. day logins"],
-        rows: tg.hubs.map((x, i) => [tg.hubs[i - 1]?.am === x.am ? "" : (x.am ?? "-"), x.hub, num(x.allocated), num(x.target), x.prevDayLogins === null ? "-" : num(x.prevDayLogins)]),
+        head: ["Area manager", "Hub", "Allocated", "Active (fit)", "Unfit", `Target ${shortDay(tg.day)}`, "Prev. day logins"],
+        rows: tg.hubs.map((x, i) => [tg.hubs[i - 1]?.am === x.am ? "" : (x.am ?? "-"), x.hub, num(x.allocated), num(x.active), num(x.unfit), num(x.target), x.prevDayLogins === null ? "-" : num(x.prevDayLogins)]),
       },
     });
   }
@@ -116,7 +135,7 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
     const lr = tg.lastResult;
     const behind = lr.cities.find((c) => (c.gap ?? 0) < 0);
     highlights.push(
-      `Rental logins on ${shortDay(lr.day)}: ${num(lr.achieved)} of ${num(lr.target)} target (${lr.pct}%)${behind ? `, ${behind.city} furthest behind (${signed(behind.gap)})` : ""}; target for ${shortDay(tg.day)} is ${num(tg.plan.target)}.`,
+      `Rental logins on ${shortDay(lr.day)}: ${num(lr.achieved)} of ${num(lr.target)} target (${lr.pct}%)${behind ? `, ${behind.city} furthest behind (${signed(behind.gap)})` : ""}; ${tg.plan.target > 0 ? `target for ${shortDay(tg.day)} is ${num(tg.plan.target)}` : `no target set for ${shortDay(tg.day)}`}.`,
     );
   }
   if (m.requested || m.completed || m.pendingNow) highlights.push(`${num(m.requested)} movement(s) requested, ${num(m.completed)} completed; ${num(m.pendingNow)} waiting for approval.`);
@@ -139,10 +158,19 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
             {
               label: "Rental logins",
               value: tg.lastResult ? `${num(tg.lastResult.achieved)} / ${num(tg.lastResult.target)}` : num(tg.plan.target),
-              note: tg.lastResult ? `${tg.lastResult.pct}% on ${shortDay(tg.lastResult.day)} · target ${shortDay(tg.day)}: ${num(tg.plan.target)}` : `Target ${shortDay(tg.day)}`,
+              note: tg.lastResult
+                ? `${tg.lastResult.pct}% on ${shortDay(tg.lastResult.day)} · target ${shortDay(tg.day)}: ${tg.plan.target > 0 ? num(tg.plan.target) : "not set"}`
+                : `Target ${shortDay(tg.day)}`,
               tone: (tg.lastResult ? (tg.lastResult.pct >= 95 ? "green" : tg.lastResult.pct >= 80 ? "amber" : "red") : "teal") as "green" | "amber" | "red" | "teal",
             },
-            { label: "Rental revenue", value: rupees(tg.plan.revenue), note: tg.month.days ? `${rupees(tg.month.revenue)} this month` : `For ${shortDay(tg.day)}`, tone: "slate" as const },
+            tg.lastResult
+              ? {
+                  label: "Rental revenue",
+                  value: rupees(tg.lastResult.actualRevenue),
+                  note: `Actual on ${shortDay(tg.lastResult.day)} of ${rupees(tg.lastResult.targetRevenue)} target · target ${shortDay(tg.day)}: ${tg.plan.target > 0 ? rupees(tg.plan.targetRevenue) : "not set"}`,
+                  tone: "slate" as const,
+                }
+              : { label: "Target revenue", value: rupees(tg.plan.targetRevenue), note: `For ${shortDay(tg.day)}`, tone: "slate" as const },
           ]
         : []),
     ],

@@ -314,7 +314,7 @@ const TOOLS: Tool[] = [
   {
     name: "daily_targets",
     description:
-      "Rental operations daily targets from the Daily Target Google Sheet: per city (Delhi, Gurgaon, Noida, Bangalore) area manager, deployed and active vehicles, login target, achieved logins, previous-day logins, onboarding and revenue; parking-hub targets; and day-by-day history of target vs achieved. Achieved for a day is known once the next day's sheet is filled.",
+      "Rental operations daily targets from the Daily Target Google Sheet: per city (Delhi, Gurgaon, Noida, Bangalore) area manager, deployed vehicles (total), active vehicles (fit) and unfit vehicles (deployed − active), login target, achieved logins, previous-day logins, onboarding, rent per day (Delhi NCR ₹550, Bangalore ₹600), target revenue (login target × rent) and actual revenue (achieved logins × rent); parking-hub targets (allocated, active, unfit = allocated − active); and day-by-day history of target vs achieved. Achieved for a day is known once the next day's sheet is filled. A target of 0 means no target was set that day (mostly Sundays): report its logins and revenue as earned, never as 0% or a missed target.",
     parameters: {
       type: "object",
       properties: {
@@ -334,7 +334,7 @@ const TOOLS: Tool[] = [
       // The most recent day whose result is known, worked out per city so
       // the model never has to pair targets and logins across days itself.
       let k = i;
-      while (k >= 0 && data.history[k].achieved === null) k--;
+      while (k >= 0 && (data.history[k].achieved === null || !data.history[k].target)) k--;
       const done = k >= 0 ? data.history[k] : null;
       const lastResult = done
         ? {
@@ -343,8 +343,21 @@ const TOOLS: Tool[] = [
             achieved: done.achieved,
             gap: (done.achieved ?? 0) - done.target,
             achievementPct: done.target ? Math.round(((done.achieved ?? 0) / done.target) * 1000) / 10 : null,
+            targetRevenue: done.targetRevenue,
+            actualRevenue: done.actualRevenue,
+            revenueGap: (done.actualRevenue ?? 0) - done.targetRevenue,
             citiesMostBehindFirst: Object.entries(done.cities)
-              .map(([city, c]) => ({ city, target: c.target, achieved: c.achieved, gap: (c.achieved ?? 0) - c.target, achievementPct: c.target ? Math.round(((c.achieved ?? 0) / c.target) * 1000) / 10 : null }))
+              .map(([city, c]) => ({
+                city,
+                target: c.target,
+                achieved: c.achieved,
+                gap: (c.achieved ?? 0) - c.target,
+                achievementPct: c.target ? Math.round(((c.achieved ?? 0) / c.target) * 1000) / 10 : null,
+                rentPerDay: c.rate,
+                targetRevenue: c.target * c.rate,
+                actualRevenue: c.achieved === null ? null : c.achieved * c.rate,
+                revenueGap: c.achieved === null ? null : c.achieved * c.rate - c.target * c.rate,
+              }))
               .sort((x, y) => x.gap - y.gap),
           }
         : null;
@@ -352,8 +365,11 @@ const TOOLS: Tool[] = [
         day: b.day,
         latestDayInSheet: data.days.at(-1)?.day,
         lastKnownResult: lastResult,
-        totals: { ...targetTotals(b), achieved: h.achieved },
-        cities: b.cities.map((c) => ({ ...c, achieved: h.cities[c.city]?.achieved ?? null })),
+        totals: { ...targetTotals(b), achieved: h.achieved, actualRevenue: h.actualRevenue },
+        cities: b.cities.map(({ sheetRevenue: _sheet, ...c }) => {
+          const achieved = h.cities[c.city]?.achieved ?? null;
+          return { ...c, achieved, actualRevenue: achieved === null ? null : achieved * c.rate };
+        }),
         hubs: b.hubs,
         history: data.history.slice(Math.max(0, i - n + 1), i + 1).map(({ cities, ...r }) => ({ ...r, cities })),
       };

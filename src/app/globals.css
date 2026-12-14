@@ -1116,3 +1116,4 @@ html[data-mode="dark"] .text-violet-700 { color: rgb(196 181 253); }
 
 /* Dashboard brand hero */
 .brand-hero .zf { margin: calc(var(--zf-size) * 0.2); }
+html[data-mode="dark"] .divide-slate-200\/70 > * + * { border-color: rgb(255 255 255 / 0.08); }

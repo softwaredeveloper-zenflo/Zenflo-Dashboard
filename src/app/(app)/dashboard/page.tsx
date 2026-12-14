@@ -100,17 +100,24 @@ export default async function DashboardPage() {
                 const barMax = Math.max(1, ...block.cities.map((c) => Math.max(c.target, c.prevDayLogins ?? 0)));
                 return (
                   <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-                      <Figure size="lg" value={num(tt.target)} label={`Login target · ${dayName}`} href="/targets" tone="text-indigo-700" />
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                      <Figure size="lg" value={tt.target > 0 ? num(tt.target) : "Not set"} label={tt.target > 0 ? `Login target · ${dayName}` : `Login target · ${dayName} (no target in sheet)`} href="/targets" tone="text-indigo-700" />
                       <Figure
                         size="lg"
                         value={num(tt.prevDayLogins)}
-                        label={prevPct === null ? "Previous day logins" : `Prev. day logins · ${prevPct.toFixed(0)}% of target`}
+                        label={prev && !prev.target ? "Prev. day logins · no target that day" : prevPct === null ? "Previous day logins" : `Prev. day logins · ${prevPct.toFixed(0)}% of target`}
                         href="/targets"
                         tone={prevPct === null ? undefined : prevPct >= 95 ? "text-teal-700" : prevPct >= 80 ? "text-amber-600" : "text-red-600"}
                       />
-                      <Figure size="lg" value={`${tt.deployed ? Math.round((tt.active / tt.deployed) * 100) : 0}%`} label={`Active ÷ deployed (${num(tt.active)}/${num(tt.deployed)})`} href="/targets" />
-                      <Figure size="lg" value={rupees(tt.revenue)} label="Revenue" href="/targets" tone="text-violet-700" />
+                      <Figure size="lg" value={`${tt.deployed ? Math.round((tt.active / tt.deployed) * 100) : 0}%`} label={`Fit ÷ deployed · ${num(tt.active)} fit, ${num(tt.unfit)} unfit of ${num(tt.deployed)}`} href="/targets" />
+                      <Figure size="lg" value={tt.target > 0 ? rupees(tt.targetRevenue) : "Not set"} label={`Target revenue · ${dayName}`} href="/targets" tone="text-indigo-700" />
+                      <Figure
+                        size="lg"
+                        value={rupees(tt.prevDayRevenue)}
+                        label={prev && !prev.target ? "Actual revenue prev. day · no target that day" : prev && prev.targetRevenue ? `Actual revenue prev. day · ${Math.round((tt.prevDayRevenue / prev.targetRevenue) * 100)}% of ${rupees(prev.targetRevenue)}` : "Actual revenue prev. day"}
+                        href="/targets"
+                        tone={prevPct === null ? undefined : prevPct >= 95 ? "text-teal-700" : prevPct >= 80 ? "text-amber-600" : "text-red-600"}
+                      />
                     </div>
                     <div>
                       <div className="mb-2 flex gap-4 text-xs text-muted-foreground">

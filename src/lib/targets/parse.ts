@@ -10,17 +10,23 @@
 // Column order changed over time, so columns are found by header name.
 // "Actual" is usually still 0 on the day itself; the real result appears the
 // next day as "Yesterday Login", so a day's achieved logins come from there.
+//
+// Revenue is rent per vehicle per day: target revenue = login target x rent,
+// actual revenue = achieved logins x rent (known once achieved is known).
 
 export type CityRow = {
   city: string;
   am: string | null;
-  deployed: number;
-  active: number;
+  deployed: number; // total vehicles
+  active: number; // fit vehicles
+  unfit: number; // deployed - active, worked out from the sheet on every read
   target: number;
   actual: number | null;
   prevDayLogins: number | null;
   onboarding: number;
-  revenue: number;
+  rate: number; // rent per login per day (rupees)
+  targetRevenue: number; // target x rate
+  sheetRevenue: number; // the sheet's own Revenue cell
 };
 
 export type HubRow = {
@@ -28,13 +34,23 @@ export type HubRow = {
   hub: string;
   allocated: number;
   active: number;
+  unfit: number; // allocated - active
   target: number;
   prevDayLogins: number | null;
 };
 
 export type DayBlock = { day: string; label: string; cities: CityRow[]; hubs: HubRow[] };
 
-export type DayTotals = { deployed: number; active: number; target: number; revenue: number; onboarding: number; prevDayLogins: number };
+export type DayTotals = {
+  deployed: number;
+  active: number;
+  unfit: number;
+  target: number;
+  targetRevenue: number;
+  onboarding: number;
+  prevDayLogins: number;
+  prevDayRevenue: number; // previous day's logins x rent
+};
 
 export type HistoryPoint = {
   day: string;
@@ -42,9 +58,10 @@ export type HistoryPoint = {
   achieved: number | null; // null until the result is known
   deployed: number;
   active: number;
-  revenue: number;
+  targetRevenue: number;
+  actualRevenue: number | null; // achieved x rent; null until the result is known
   onboarding: number;
-  cities: Record<string, { target: number; achieved: number | null }>;
+  cities: Record<string, { target: number; achieved: number | null; rate: number }>;
 };
 
 export type TargetsData = { days: DayBlock[]; history: HistoryPoint[] };
@@ -111,6 +128,27 @@ export function parseDayLabel(label: string): string | null {
 }
 
 // Same city written differently in different blocks.
+// ---------- rent ----------
+
+// Rent per vehicle per day, by region. Delhi NCR = Delhi, Gurgaon, Noida and
+// their neighbours; anything else falls back to the sheet's revenue ÷ target.
+export const NCR_RENT = 550;
+export const BANGALORE_RENT = 600;
+const NCR = /^(delhi|new delhi|ncr|delhi ncr|gurgaon|gurugram|ggn|noida|greater noida|ghaziabad|faridabad|manesar)$/;
+export function rentPerDay(city: string): number | null {
+  const c = norm(city);
+  if (NCR.test(c)) return NCR_RENT;
+  if (/^(bangalore|bengaluru|blr)$/.test(c)) return BANGALORE_RENT;
+  return null;
+}
+// Days the sheet leaves without a login target (mostly Sundays). Vehicles still
+// log in and earn rent; there is just no target to measure against.
+export const NO_TARGET = "No target set";
+export const weekday = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
+export const noTargetNote = (day: string) => `${NO_TARGET} for ${weekday(day)} in the sheet`;
+
+export const RENT_NOTE = `₹${NCR_RENT}/day Delhi NCR · ₹${BANGALORE_RENT}/day Bangalore`;
+
 export function cityKey(city: string): string {
   const c = norm(city);
   if (/^(ggn|gurgaon|gurugram)$/.test(c)) return "Gurgaon";
@@ -174,11 +212,12 @@ export function parseTargets(csv: string): TargetsData {
           am: col.am >= 0 ? clean(d[col.am]) || null : null,
           deployed: get(col.deployed) ?? 0,
           active: get(col.active) ?? 0,
+          unfit: Math.max(0, (get(col.deployed) ?? 0) - (get(col.active) ?? 0)),
           target: get(col.target) ?? 0,
           actual: get(col.actual),
           prevDayLogins: get(col.prev),
           onboarding: get(col.onboarding) ?? 0,
-          revenue: get(col.revenue) ?? 0,
+          ...money(city, get(col.target) ?? 0, get(col.revenue) ?? 0),
         });
       }
       r--; // let the loop see the row that ended the table
@@ -210,6 +249,7 @@ export function parseTargets(csv: string): TargetsData {
           hub,
           allocated: get(col.allocated) ?? 0,
           active: get(col.active) ?? 0,
+          unfit: Math.max(0, (get(col.allocated) ?? 0) - (get(col.active) ?? 0)),
           target: get(col.target) ?? 0,
           prevDayLogins: get(col.prev),
         });
@@ -222,15 +262,23 @@ export function parseTargets(csv: string): TargetsData {
   return { days, history: buildHistory(days) };
 }
 
+// Rate, target revenue and the sheet's revenue for one city row.
+function money(city: string, target: number, sheetRevenue: number) {
+  const rate = rentPerDay(city) ?? (target > 0 && sheetRevenue > 0 ? Math.round(sheetRevenue / target) : 0);
+  return { rate, targetRevenue: target * rate, sheetRevenue };
+}
+
 export function totals(b: DayBlock): DayTotals {
   const sum = (f: (c: CityRow) => number | null) => b.cities.reduce((s, c) => s + (f(c) ?? 0), 0);
   return {
     deployed: sum((c) => c.deployed),
     active: sum((c) => c.active),
+    unfit: sum((c) => c.unfit),
     target: sum((c) => c.target),
-    revenue: sum((c) => c.revenue),
+    targetRevenue: sum((c) => c.targetRevenue),
     onboarding: sum((c) => c.onboarding),
     prevDayLogins: sum((c) => c.prevDayLogins),
+    prevDayRevenue: sum((c) => (c.prevDayLogins ?? 0) * c.rate),
   };
 }
 
@@ -248,7 +296,7 @@ function buildHistory(days: DayBlock[]): HistoryPoint[] {
     for (const c of b.cities) {
       const fromNext = next?.cities.find((n) => n.city === c.city)?.prevDayLogins ?? null;
       const achieved = c.actual && c.actual > 0 ? c.actual : fromNext;
-      cities[c.city] = { target: c.target, achieved };
+      cities[c.city] = { target: c.target, achieved, rate: c.rate };
     }
     const vals = Object.values(cities);
     const known = vals.some((v) => v.achieved !== null);
@@ -259,7 +307,8 @@ function buildHistory(days: DayBlock[]): HistoryPoint[] {
       achieved: known ? vals.reduce((s, v) => s + (v.achieved ?? 0), 0) : null,
       deployed: t.deployed,
       active: t.active,
-      revenue: t.revenue,
+      targetRevenue: t.targetRevenue,
+      actualRevenue: known ? vals.reduce((s, v) => s + (v.achieved ?? 0) * v.rate, 0) : null,
       onboarding: t.onboarding,
       cities,
     };
