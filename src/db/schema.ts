@@ -130,6 +130,7 @@ export const vehicles = pgTable(
     invoiceNumber: text("invoice_number"),
     invoiceDate: date("invoice_date"),
     iotMake: text("iot_make"),
+    iotNumber: text("iot_number"), // IoT device IMEI (2W tracker "IOT Number")
     otherRemark: text("other_remark"),
     remark: text("remark"),
     // The untouched source row from the Excel import.

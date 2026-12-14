@@ -40,3 +40,36 @@ describe("bulk add vehicles: parseDate", () => {
     expect(parseDate(input)).toBe(out);
   });
 });
+
+describe("bulk add vehicles: 2W Master Tracker (Rental Pro) layout", () => {
+  it("reads the tracker headers, including the two Contact columns by position", () => {
+    const { rows, ignored } = parseTable([
+      ["Owner", "Chassis No.", "Vehicle No.", "Variant", "Deployment Status", "Billing Module", "Client", "City", "Parking / Hub", "Fit / Unfit", "Area Manager", "Contact", "TL Name", "Contact", "Dispatch Date", "IOT Make", "IOT Number", "Driver Name", "Mobile Number", "Remark"],
+      ["Zen Flo", "MD9PXSKM26A624019", "Not Registered", "PIXI POD", "Deployed", "Rental", "Blinkit", "Gurgaon", "Sector -5", "Fit", "Anay", "9451782738", "Ranjeet", "7398559863", "29/10/2026", "IRASUS", "862774080063024", "", "", ""],
+    ]);
+    expect(ignored).toEqual([]);
+    expect(rows[0]).toMatchObject({
+      owner: "Zen Flo",
+      chassisNo: "MD9PXSKM26A624019",
+      registrationNo: "Not Registered",
+      businessModel: "Rental",
+      hub: "Sector -5",
+      condition: "Fit",
+      areaManagerContact: "9451782738",
+      tlName: "Ranjeet",
+      tlContact: "7398559863",
+      iotNumber: "862774080063024",
+    });
+  });
+});
+
+describe("rules: client and category for 2W rental", () => {
+  it("keeps the client of a Rental 2W and forces Porter for a Rental 3W", async () => {
+    const { clientForModel, variantCategory } = await import("@/lib/rules");
+    expect(clientForModel("renting", "Blinkit", "2w")).toBe("Blinkit");
+    expect(clientForModel("renting", "Blinkit", "3w")).toBe("Porter");
+    expect(clientForModel("leasing", "Delhivery", "3w")).toBe("Delhivery");
+    expect(variantCategory("PIXI POD")).toBe("2w");
+    expect(variantCategory("Loader")).toBe("3w");
+  });
+});

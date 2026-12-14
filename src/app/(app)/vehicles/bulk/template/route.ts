@@ -38,7 +38,7 @@ export async function GET() {
   const lists = wb.addWorksheet("Lists", { state: "veryHidden" });
   const listCols: [string, string[]][] = [
     ["category", ["2W", "3W"]],
-    ["businessModel", ["Renting", "Leasing"]],
+    ["businessModel", ["Rental", "Leasing"]],
     ["deploymentStatus", ["Deployed", "Idle"]],
     ["condition", ["Fit", "Unfit"]],
     ["city", cityNames.length ? cityNames : [""]],
@@ -59,18 +59,19 @@ export async function GET() {
     }
   });
   for (const key of ["insuranceExpiry", "invoiceDate", "dispatchDate"]) ws.getColumn(TEMPLATE_COLUMNS.findIndex((c) => c.field === key) + 1).numFmt = "yyyy-mm-dd";
-  for (const key of ["chassisNo", "registrationNo", "areaManagerContact", "invoiceNumber"]) ws.getColumn(TEMPLATE_COLUMNS.findIndex((c) => c.field === key) + 1).numFmt = "@";
+  for (const key of ["chassisNo", "registrationNo", "areaManagerContact", "tlContact", "iotNumber", "driverMobile", "invoiceNumber"]) ws.getColumn(TEMPLATE_COLUMNS.findIndex((c) => c.field === key) + 1).numFmt = "@";
 
   const help = wb.addWorksheet("Instructions");
   help.columns = [{ width: 26 }, { width: 90 }];
   help.addRow(["Bulk add vehicles", ""]).font = { bold: true, size: 14 };
   help.addRow(["", `Fill one row per vehicle on the "Vehicles" sheet (up to ${MAX_BULK_VEHICLES}). Only Chassis No. is always required.`]);
+  help.addRow(["", "The columns follow the Master Tracker (2W Rental Pro and 3W), so a tracker export can be uploaded as it is, as .xlsx or .csv."]);
   help.addRow(["", "Blank Category, Variant, Business model, Deployment, Condition, City or Hub cells use the defaults you pick on the upload screen."]);
   help.addRow(["", "Upload the file on Vehicle Management > Bulk add vehicles, press Check, review each row, then Add."]);
   help.addRow(["", "Chassis numbers already in the platform are skipped, never overwritten."]);
   help.addRow([]);
   help.addRow(["Column", "What to enter"]).font = { bold: true };
-  for (const c of TEMPLATE_COLUMNS) help.addRow([c.header, c.note || "Optional."]);
+  for (const c of TEMPLATE_COLUMNS) help.addRow([c.field === "areaManagerContact" ? "Contact (after Area Manager)" : c.field === "tlContact" ? "Contact (after TL Name)" : c.header, c.note || "Optional."]);
 
   const ref = wb.addWorksheet("Cities and hubs", { views: [{ state: "frozen", ySplit: 1 }] });
   ref.columns = [

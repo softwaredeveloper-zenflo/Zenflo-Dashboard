@@ -34,7 +34,7 @@ const LOOK = {
 const CONCRETE = [0xcfc7b9, 0xbdb4a4, 0xaeb2b8, 0x9da2a9, 0xd9d2c4, 0xc4b8a2, 0x92989f, 0xb7a58c, 0xa89784];
 const GLASS = [0x7f9bb2, 0x6a8296, 0x93a9bb, 0x5b6e7e, 0x87a0a8];
 const CAR_DAY = [0xf5f5f5, 0xc9ccd1, 0x1d1f24, 0x8a8f96, 0xb3261e, 0x2b4c7e, 0xe8e2d0, 0x3d6b4a];
-const INTERACTIVE = "a,button,input,textarea,select,label,summary,[role=button],[role=menu],[role=dialog],.surface,.bento-tile,[data-login-card],[data-no-pulse]";
+const INTERACTIVE = "a,button,input,textarea,select,label,summary,[role=button],[role=menu],[role=dialog],.surface,.bento-tile,[data-login-card],[data-no-pulse],.zf";
 
 // Same city every visit.
 function rng(seed: number) {

@@ -110,7 +110,7 @@ export function BulkVehicleForm({ cities, hubs }: { cities: { id: string; name: 
           ) : null}
         </div>
         {!file ? (
-          <Field label="...or paste rows from Excel" hint="Copy the header row too. Columns are matched by name (Chassis No., Registration No., Category, Variant, City, Hub, ...).">
+          <Field label="...or paste rows from Excel" hint="Copy the header row too. Columns are matched by name, so the Master Tracker (2W Rental Pro or 3W) works as it is: Chassis No., Vehicle No., Variant, Deployment Status, Billing Module, City, Parking / Hub, Fit / Unfit, ...">
             <Textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={5} className="font-mono text-xs" placeholder={"Chassis No.\tRegistration No.\tVariant\tCity\tHub\nMD9ZNSYV24L000001\t\tBox\tNoida\tSector 63"} />
           </Field>
         ) : null}

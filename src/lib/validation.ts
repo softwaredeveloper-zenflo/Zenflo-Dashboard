@@ -47,6 +47,7 @@ export const vehicleSchema = z.object({
   invoiceNumber: optional,
   invoiceDate: optionalDate,
   iotMake: optional,
+  iotNumber: optional,
   statusNote: optional,
   otherRemark: optional,
   remark: optional,

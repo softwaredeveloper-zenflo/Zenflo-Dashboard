@@ -67,6 +67,7 @@ const TOOLS: Tool[] = [
         q
           ? or(
               ilike(vehicles.chassisNo, like(q)),
+              ilike(vehicles.iotNumber, like(q)),
               ilike(vehicles.registrationNo, like(q)),
               ilike(vehicles.make, like(q)),
               ilike(vehicles.model, like(q)),

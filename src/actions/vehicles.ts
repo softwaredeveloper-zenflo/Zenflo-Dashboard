@@ -24,6 +24,7 @@ function detailFields(v: {
   invoiceNumber: string;
   invoiceDate: string;
   iotMake: string;
+  iotNumber: string;
   statusNote: string;
   otherRemark: string;
 }) {
@@ -34,6 +35,7 @@ function detailFields(v: {
     invoiceNumber: emptyToNull(v.invoiceNumber),
     invoiceDate: emptyToNull(v.invoiceDate),
     iotMake: emptyToNull(v.iotMake),
+    iotNumber: emptyToNull(v.iotNumber),
     statusNote: emptyToNull(v.statusNote),
     otherRemark: emptyToNull(v.otherRemark),
   };
@@ -68,7 +70,7 @@ export async function createVehicle(fd: FormData): Promise<ActionResult> {
           make: emptyToNull(v.make),
           model: emptyToNull(v.model),
           owner: emptyToNull(v.owner),
-          client: clientForModel(businessModel, emptyToNull(v.client)),
+          client: clientForModel(businessModel, emptyToNull(v.client), v.category),
           businessModel,
           deploymentStatus: v.deploymentStatus,
           condition: v.condition,
@@ -123,7 +125,7 @@ export async function updateVehicle(fd: FormData): Promise<ActionResult> {
         make: emptyToNull(v.make),
         model: emptyToNull(v.model),
         owner: emptyToNull(v.owner),
-        client: clientForModel(before.businessModel, emptyToNull(v.client)),
+        client: clientForModel(before.businessModel, emptyToNull(v.client), v.category),
         areaManager: emptyToNull(v.areaManager),
         areaManagerContact: emptyToNull(v.areaManagerContact),
         insuranceExpiry: emptyToNull(v.insuranceExpiry),
@@ -266,7 +268,7 @@ export async function changeVehicleStatus(fd: FormData): Promise<ActionResult> {
           businessModel,
           deploymentStatus: v.deploymentStatus,
           condition: v.condition,
-          ...(businessModel === "renting" ? { client: RENTING_CLIENT } : {}),
+          ...(businessModel === "renting" && before.category !== "2w" ? { client: RENTING_CLIENT } : {}),
           appLocked: lockSql(diffs.map((d) => ({ business_model: "businessModel", deployment_status: "deploymentStatus", condition: "condition" })[d.field] ?? d.field), user),
           updatedAt: new Date(),
         })

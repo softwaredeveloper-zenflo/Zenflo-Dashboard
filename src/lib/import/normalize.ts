@@ -2,7 +2,7 @@
 // records plus a list of issues. Pure: no database, no file access.
 // Nothing is invented: unknown or missing values become null and are flagged.
 import type { BusinessModel, Category, Condition, DeploymentStatus, HubType, RegistrationStatus } from "../constants";
-import { clientForModel } from "../rules";
+import { clientForModel, variantCategory } from "../rules";
 
 export type RawRow = Record<string, unknown>;
 
@@ -74,7 +74,6 @@ function lower(value: unknown): string {
 }
 
 // Confirmed by the business: Box and Loader are both 3-Wheeler variants.
-const VARIANT_CATEGORY: Record<string, Category> = { box: "3w", loader: "3w" };
 
 const BUSINESS_MODEL: Record<string, BusinessModel> = {
   rental: "renting",
@@ -162,7 +161,7 @@ export function normalizeVehicles(rows: RawRow[]): { vehicles: NormalizedVehicle
 
     // Category from variant
     const variant = text(row["Variant"]);
-    const category = VARIANT_CATEGORY[(variant ?? "").toLowerCase()] ?? null;
+    const category = variantCategory(variant);
     if (!category) issue("warning", `Variant "${variant ?? ""}" has no known category; set 2-Wheeler / 3-Wheeler manually.`);
 
     const client = text(row["Client"]);
@@ -178,7 +177,7 @@ export function normalizeVehicles(rows: RawRow[]): { vehicles: NormalizedVehicle
       category,
       variant,
       owner: text(row["Owner"]),
-      client: clientForModel(businessModel, client && client.toLowerCase() !== "no client" ? client : null),
+      client: clientForModel(businessModel, client && client.toLowerCase() !== "no client" ? client : null, category),
       businessModel,
       deploymentStatus: deployment,
       condition,

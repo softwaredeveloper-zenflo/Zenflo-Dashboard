@@ -1,6 +1,7 @@
 import { and, asc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { Pencil } from "lucide-react";
 import Link from "next/link";
+import { IotFilter } from "@/components/iot-filter";
 import { FilterBar, FilterSelect, Pagination, SearchInput } from "@/components/list-tools";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/card";
@@ -44,6 +45,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Sea
   const user = await requirePage("vehicles");
   const sp = await searchParams;
   const { f, where, baseWhere, category } = vehicleFilters(sp);
+  const showIot = f.category === "2w" || Boolean(f.iot);
   const page = pageNumber(sp.page);
   const canEdit = can(user, "vehicles", "edit");
   // Link to this list with the current filters plus category / variant /
@@ -66,6 +68,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Sea
         registrationStatus: vehicles.registrationStatus,
         category: vehicles.category,
         variant: vehicles.variant,
+        iotNumber: vehicles.iotNumber,
         client: vehicles.client,
         businessModel: vehicles.businessModel,
         deploymentStatus: vehicles.deploymentStatus,
@@ -137,6 +140,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Sea
           {f.ticket ? <input type="hidden" name="ticket" value={f.ticket} /> : null}
           <SearchInput value={f.q} placeholder="Registration or chassis no." />
           <FilterSelect name="category" label="Category" value={f.category} options={[...CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABEL[c] })), { value: "none", label: "Not set" }]} />
+          <IotFilter value={f.iot} category={f.category} />
           <FilterSelect name="variant" label="Variant" value={f.variant} options={[...variantList.map((v) => ({ value: v.variant, label: v.variant })), { value: "none", label: "Not given" }]} />
           <FilterSelect name="city" label="City" value={f.city} options={cityList.map((c) => ({ value: c.id, label: c.name }))} />
           <FilterSelect name="hub" label="Hub" value={f.hub} options={hubOptions} />
@@ -157,6 +161,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Sea
                 <Th>Registration no.</Th>
                 <Th>Category</Th>
                 <Th>Variant</Th>
+                {showIot ? <Th>IoT number</Th> : null}
                 <Th>City</Th>
                 <Th>Hub</Th>
                 <Th>Business model</Th>
@@ -177,6 +182,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Sea
                   <Td>{r.registrationNo ?? <StatusBadge value={r.registrationStatus} label={REGISTRATION_LABEL[r.registrationStatus]} />}</Td>
                   <Td>{r.category ? CATEGORY_LABEL[r.category] : <StatusBadge value="needs_review" label="Not set" />}</Td>
                   <Td>{r.variant ?? "-"}</Td>
+                  {showIot ? <Td className="font-mono text-xs">{r.iotNumber ?? "-"}</Td> : null}
                   <Td>{r.cityName ?? "-"}</Td>
                   <Td>{r.hubName ?? "-"}</Td>
                   <Td>

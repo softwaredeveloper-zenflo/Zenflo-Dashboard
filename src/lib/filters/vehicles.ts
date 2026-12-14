@@ -27,6 +27,7 @@ export function vehicleFilters(sp: Params) {
     deployment: first(sp.deployment),
     condition: first(sp.condition),
     registration: first(sp.registration),
+    iot: first(sp.iot),
     client: first(sp.client),
     ticket: first(sp.ticket),
   };
@@ -41,6 +42,7 @@ export function vehicleFilters(sp: Params) {
       or(
         ilike(vehicles.registrationNo, like),
         ilike(vehicles.chassisNo, like),
+        ilike(vehicles.iotNumber, like),
       )!,
     );
   }
@@ -61,6 +63,9 @@ export function vehicleFilters(sp: Params) {
   else if (f.variant) conds.push(eq(sql`trim(${vehicles.variant})`, f.variant));
   const registration = pick(f.registration, REGISTRATION_STATUSES);
   if (registration) base.push(eq(vehicles.registrationStatus, registration));
+  // IoT number (IMEI) search, offered with the 2-Wheeler category. Spaces are ignored.
+  const iot = f.iot.replace(/[\s%_]/g, "");
+  if (iot) base.push(ilike(vehicles.iotNumber, `%${iot}%`));
   if (/^[0-9a-f-]{36}$/i.test(f.city)) base.push(eq(vehicles.cityId, f.city));
   if (/^[0-9a-f-]{36}$/i.test(f.hub)) base.push(eq(vehicles.hubId, f.hub));
   // Leasing client filter: always limited to Leasing vehicles.

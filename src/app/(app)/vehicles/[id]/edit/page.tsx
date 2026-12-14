@@ -58,6 +58,7 @@ export default async function EditVehiclePage({ params }: { params: Promise<{ id
     invoiceNumber: s(v.invoiceNumber),
     invoiceDate: s(v.invoiceDate),
     iotMake: s(v.iotMake),
+    iotNumber: s(v.iotNumber),
     statusNote: s(v.statusNote),
     otherRemark: s(v.otherRemark),
     remark: s(v.remark),

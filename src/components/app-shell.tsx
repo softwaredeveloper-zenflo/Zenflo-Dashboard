@@ -22,6 +22,7 @@ import * as React from "react";
 import { signOut } from "@/actions/session";
 import { AiChatWidget } from "@/components/ai-assistant";
 import { LivingArea, ModeToggle, ThemePicker } from "@/components/ambient";
+import { ZenfloMark } from "@/components/zenflo-logo";
 import { cn } from "@/lib/utils";
 
 const ICONS = {
@@ -78,14 +79,12 @@ export function AppShell({
           mobileOpen ? "w-64 translate-x-0" : "w-64 -translate-x-full lg:translate-x-0",
         )}
       >
-        <div className="flex h-16 items-center gap-3 border-b border-white/5 px-4">
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-300 via-teal-500 to-teal-700 text-sm font-black text-white shadow-[0_1px_0_rgb(255_255_255/0.5)_inset,0_-3px_0_rgb(0_0_0/0.25)_inset,0_6px_16px_-4px_rgb(var(--accent-500)/0.7)] [transform:perspective(200px)_rotateX(8deg)]">
-            Z
+        <Link href="/dashboard" className="flex h-16 shrink-0 items-center gap-3 border-b border-white/5 px-[14px]" title="Zenflo Solutions · Dashboard">
+          <ZenfloMark size={36} label="Zenflo Solutions" />
+          <span className={cn("zf-word truncate text-[15px] font-black tracking-tight", collapsed && "lg:hidden")}>
+            Zenflo <span className="font-medium text-teal-300">Solutions</span>
           </span>
-          <span className={cn("truncate text-sm font-semibold tracking-wide", collapsed && "lg:hidden")}>
-            Zenflo <span className="font-normal text-teal-300">Solutions</span>
-          </span>
-        </div>
+        </Link>
         <nav className="flex-1 space-y-1 overflow-y-auto p-2.5">
           {nav.map((item) => {
             const Icon = ICONS[item.key];

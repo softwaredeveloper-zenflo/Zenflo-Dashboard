@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Sparkline } from "@/components/bento/spark";
 import { Donut, Figure, LegendRow, SplitBar, Tile } from "@/components/bento/tile";
 import { CommandDeck } from "@/components/command-deck";
-import { PageHeader } from "@/components/ui/card";
+import { ZenfloMark } from "@/components/zenflo-logo";
 import { requirePage } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { dailyTrend, istDay } from "@/lib/reports/daily";
@@ -70,7 +70,20 @@ export default async function DashboardPage() {
 
   return (
     <div className="stagger space-y-6">
-      <PageHeader title="Main Dashboard" description="Every number is counted live from the vehicle, driver, movement, ticket and expense records. Hover the tiles and charts for detail." />
+      <section aria-label="Zenflo Solutions" className="deck deck-sm brand-hero">
+        <div className="deck-grid" aria-hidden />
+        <div className="deck-glow" aria-hidden />
+        <div className="relative z-[1] flex items-center gap-4 p-4 sm:gap-7 sm:px-7 sm:py-5">
+          <ZenfloMark size={84} orbit label="Zenflo Solutions" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-teal-300">Zenflo Solutions · Fleet platform</p>
+            <h1 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">Main Dashboard</h1>
+            <p className="mt-1 max-w-2xl text-sm text-slate-400">
+              Every number is counted live from the vehicle, driver, movement, ticket and expense records. Hover the tiles and charts for detail, and give the Z a click.
+            </p>
+          </div>
+        </div>
+      </section>
 
       <div className="grid grid-flow-dense grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12">
         {/* ---------------- Daily target (rental operations sheet) ---------------- */}

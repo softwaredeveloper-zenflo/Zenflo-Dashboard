@@ -973,3 +973,146 @@ html[data-mode="dark"] .page-title {
 }
 html[data-mode="dark"] .bg-slate-50\/90 { background-color: rgb(255 255 255 / 0.04); }
 html[data-mode="dark"] .text-violet-700 { color: rgb(196 181 253); }
+
+/* =====================================================================
+   Zenflo 3D mark (components/zenflo-logo.tsx). Stacked SVG slices in a
+   real CSS 3D context: float, pointer tilt, click spin, orbit, sheen.
+   ===================================================================== */
+.zf {
+  --zf-rx: 0deg;
+  --zf-ry: 0deg;
+  --zf-lx: 50%;
+  --zf-ly: 50%;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--zf-size);
+  height: var(--zf-size);
+  perspective: calc(var(--zf-size) * 7);
+  transform-style: preserve-3d;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.zf-float,
+.zf-tilt,
+.zf-spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.zf-float { animation: zf-float 6.5s ease-in-out infinite; will-change: transform; }
+.zf[data-float="false"] .zf-float { animation: none; }
+.zf-tilt {
+  transform: rotateX(var(--zf-rx)) rotateY(var(--zf-ry));
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.zf-slice { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
+.zf-front { filter: drop-shadow(0 0 calc(var(--zf-size) * 0.08) rgb(var(--accent-300) / 0.45)); }
+.zf-sheen { animation: zf-sheen 5.5s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+.zf-flow path {
+  fill: none;
+  stroke: rgb(var(--accent-200));
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-dasharray: 9 15;
+  animation: zf-flow 2.4s linear infinite;
+  filter: drop-shadow(0 0 1.5px rgb(var(--accent-300)));
+}
+.zf-flow .zf-flow-b { animation-delay: -1.2s; }
+
+/* Soft glow behind and a light pool under the mark that breathes with the float. */
+.zf-halo {
+  position: absolute;
+  inset: -38%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgb(var(--accent-400) / 0.45), rgb(var(--accent-partner) / 0.16) 50%, transparent 100%);
+  opacity: 0.55;
+  transform: translateZ(calc(var(--zf-size) * -0.5));
+  transition: opacity 0.4s ease;
+}
+.zf-shadow {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: -16%;
+  height: 14%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgb(var(--accent-400) / 0.55), transparent);
+  transform: translateZ(calc(var(--zf-size) * -0.4));
+  animation: zf-shadow 6.5s ease-in-out infinite;
+}
+.zf:hover .zf-halo,
+.zf[data-live="true"] .zf-halo { opacity: 1; }
+.zf:hover .zf-flow path { animation-duration: 1.1s; }
+
+/* Orbit: a tilted ring with a satellite that passes behind and in front of the Z. */
+.zf-orbit {
+  position: absolute;
+  inset: -30%;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  animation: zf-orbit 10s linear infinite;
+}
+.zf-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(var(--accent-300) / 0.35);
+  box-shadow: 0 0 14px rgb(var(--accent-400) / 0.25), inset 0 0 14px rgb(var(--accent-400) / 0.2);
+}
+.zf-orbit-sat {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #fff, rgb(var(--accent-300)) 55%, rgb(var(--accent-600)));
+  box-shadow: 0 0 12px 3px rgb(var(--accent-300) / 0.8);
+}
+
+/* Wordmark: a light sweep across "Zenflo". */
+.zf-word {
+  background: linear-gradient(100deg, #fff 0%, #fff 42%, rgb(var(--accent-200)) 50%, #fff 58%, #fff 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: zf-word 7s ease-in-out infinite;
+}
+
+@keyframes zf-float {
+  0%, 100% { transform: translate3d(0, 0, 0) rotateY(-12deg) rotateX(5deg); }
+  50% { transform: translate3d(0, -10%, 0) rotateY(12deg) rotateX(-4deg); }
+}
+@keyframes zf-shadow {
+  0%, 100% { transform: translateZ(calc(var(--zf-size) * -0.4)) scaleX(1); opacity: 0.9; }
+  50% { transform: translateZ(calc(var(--zf-size) * -0.4)) scaleX(0.7); opacity: 0.45; }
+}
+@keyframes zf-sheen {
+  0%, 35% { transform: skewX(-20deg) translateX(0); }
+  75%, 100% { transform: skewX(-20deg) translateX(130px); }
+}
+@keyframes zf-flow {
+  from { stroke-dashoffset: 9; opacity: 0.2; }
+  40% { opacity: 1; }
+  to { stroke-dashoffset: -15; opacity: 0.2; }
+}
+@keyframes zf-orbit {
+  from { transform: rotateX(74deg) rotateY(-8deg) rotateZ(0deg); }
+  to { transform: rotateX(74deg) rotateY(-8deg) rotateZ(360deg); }
+}
+@keyframes zf-word {
+  0%, 30% { background-position: 100% 0; }
+  70%, 100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zf-float, .zf-shadow, .zf-sheen, .zf-flow path, .zf-orbit, .zf-word { animation: none !important; }
+  .zf-orbit { transform: rotateX(74deg) rotateY(-8deg); }
+}
+
+/* Dashboard brand hero */
+.brand-hero .zf { margin: calc(var(--zf-size) * 0.2); }

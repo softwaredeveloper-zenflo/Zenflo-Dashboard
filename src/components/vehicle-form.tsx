@@ -69,6 +69,9 @@ export function VehicleForm({
         <Field label="IoT make" error={e.iotMake?.message}>
           <Input {...register("iotMake")} />
         </Field>
+        <Field label="IoT number" error={e.iotNumber?.message} hint="Device IMEI">
+          <Input {...register("iotNumber")} inputMode="numeric" />
+        </Field>
         <Field label="Fleet age" error={e.fleetAge?.message} hint="As written in the sheet">
           <Input {...register("fleetAge")} />
         </Field>
@@ -80,7 +83,7 @@ export function VehicleForm({
         <Field label="Owner" error={e.owner?.message}>
           <Input {...register("owner")} />
         </Field>
-        <Field label="Client" error={e.client?.message} hint="Renting vehicles always show Porter">
+        <Field label="Client" error={e.client?.message} hint="Renting 3W vehicles always show Porter; Rental 2W keeps its client">
           <Input {...register("client")} />
         </Field>
         <Field label="Area manager" error={e.areaManager?.message}>

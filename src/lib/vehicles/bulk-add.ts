@@ -2,10 +2,11 @@ import { inArray, sql } from "drizzle-orm";
 import type { db as Db } from "@/db";
 import { cities, hubs, vehicles } from "@/db/schema";
 import type { BusinessModel, Category, Condition, DeploymentStatus } from "@/lib/constants";
-import { RENTING_CLIENT } from "@/lib/rules";
+import { clientForModel, variantCategory } from "@/lib/rules";
 
-// Bulk add vehicles: one row per vehicle from the template (or any sheet whose
-// headers match), with defaults for blank cells. checkRows() says per row
+// Bulk add vehicles: one row per vehicle from the template or straight from the
+// Master Tracker (2W "Rental Pro" and 3W sheets use the same headers), with
+// defaults for blank cells. checkRows() says per row
 // what will be added or why not; the same check runs again when saving.
 
 export const MAX_BULK_VEHICLES = 2000;
@@ -33,40 +34,60 @@ export type BulkField =
   | "invoiceDate"
   | "dispatchDate"
   | "iotMake"
+  | "iotNumber"
+  | "tlName"
+  | "tlContact"
+  | "driverName"
+  | "driverMobile"
   | "remark";
 
-// Template columns, in order. `aliases` are other header spellings accepted
-// (compared lower-case with spaces and punctuation removed).
+// Template columns, in the Master Tracker's order and with its header names,
+// so a tracker export (CSV or Excel) uploads as-is. `aliases` are other header
+// spellings accepted (compared lower-case with spaces and punctuation removed).
+// A bare "Contact" / "Mobile" column belongs to the column before it.
 export const TEMPLATE_COLUMNS: { field: BulkField; header: string; note: string; aliases?: string[] }[] = [
+  { field: "owner", header: "Owner", note: "e.g. Zen Flo" },
   { field: "chassisNo", header: "Chassis No.", note: "Required. 6-25 letters and digits.", aliases: ["chassis", "chassisnumber", "vin"] },
-  { field: "registrationNo", header: "Registration No.", note: "Blank if not registered yet.", aliases: ["registration", "regno", "registrationnumber", "vehicleno", "vehiclenumber"] },
-  { field: "category", header: "Category", note: "2W or 3W. Box / Loader variants are 3W.", aliases: ["vehiclecategory", "type", "vehicletype"] },
-  { field: "variant", header: "Variant", note: "e.g. Box, Loader" },
+  { field: "registrationNo", header: "Vehicle No.", note: 'Registration number. Blank or "Not Registered" if not registered yet.', aliases: ["registration", "registrationno", "regno", "registrationnumber", "vehiclenumber"] },
+  { field: "variant", header: "Variant", note: "e.g. PIXI POD (2W), Box or Loader (3W). Sets the category when Category is blank." },
+  { field: "deploymentStatus", header: "Deployment Status", note: "Deployed or Idle.", aliases: ["deployment", "status"] },
+  { field: "businessModel", header: "Billing Module", note: "Rental or Leasing. Needed when Deployed.", aliases: ["businessmodel", "billingmodel", "model2", "renting/leasing", "rental/leasing"] },
+  { field: "client", header: "Client", note: "e.g. Blinkit. Rental 3W vehicles always show Porter.", aliases: ["clientname"] },
+  { field: "city", header: "City", note: "City name, e.g. Gurgaon / Gurugram." },
+  { field: "hub", header: "Parking / Hub", note: "Name of a hub in that city, e.g. Sector -5.", aliases: ["hub", "hubname", "parking", "location"] },
+  { field: "condition", header: "Fit / Unfit", note: "Fit or Unfit.", aliases: ["condition", "vehiclecondition", "fitunfit"] },
+  { field: "areaManager", header: "Area Manager", note: "", aliases: ["am", "areamanagername"] },
+  { field: "areaManagerContact", header: "Contact", note: "Area manager's number.", aliases: ["areamanagercontact", "amcontact", "areamanagernumber", "areamanagermobile"] },
+  { field: "tlName", header: "TL Name", note: "Team leader.", aliases: ["tl", "teamleader", "teamleadername"] },
+  { field: "tlContact", header: "Contact", note: "Team leader's number.", aliases: ["tlcontact", "tlmobile", "tlnumber"] },
+  { field: "dispatchDate", header: "Dispatch Date", note: "Date, e.g. 29/10/2026." },
+  { field: "iotMake", header: "IOT Make", note: "", aliases: ["iot"] },
+  { field: "iotNumber", header: "IOT Number", note: "IoT device IMEI.", aliases: ["iotno", "iotimei", "imei"] },
+  { field: "driverName", header: "Driver Name", note: "Kept with the vehicle record (no assignment is created).", aliases: ["driver"] },
+  { field: "driverMobile", header: "Mobile Number", note: "Driver's number.", aliases: ["drivermobile", "drivercontact", "mobile", "mobileno"] },
+  { field: "remark", header: "Remark", note: "", aliases: ["remarks", "note", "notes"] },
+  { field: "category", header: "Category", note: "2W or 3W. Optional: worked out from the variant or the default.", aliases: ["vehiclecategory", "type", "vehicletype"] },
   { field: "make", header: "Make", note: "" },
   { field: "model", header: "Model", note: "" },
-  { field: "owner", header: "Owner", note: "" },
-  { field: "client", header: "Client", note: "Leasing client. Renting vehicles always show Porter.", aliases: ["clientname"] },
-  { field: "businessModel", header: "Business model", note: "Renting or Leasing. Needed when Deployed.", aliases: ["model2", "businessmodel", "renting/leasing"] },
-  { field: "deploymentStatus", header: "Deployment", note: "Deployed or Idle.", aliases: ["deploymentstatus", "status"] },
-  { field: "condition", header: "Condition", note: "Fit or Unfit.", aliases: ["vehiclecondition", "fitunfit"] },
-  { field: "city", header: "City", note: "Name of a city already in the platform." },
-  { field: "hub", header: "Hub", note: "Name of a hub in that city.", aliases: ["hubname", "location"] },
-  { field: "areaManager", header: "Area manager", note: "", aliases: ["am", "areamanagername"] },
-  { field: "areaManagerContact", header: "Area manager contact", note: "", aliases: ["amcontact", "areamanagernumber", "areamanagermobile"] },
-  { field: "insuranceExpiry", header: "Insurance expiry", note: "Date, e.g. 2026-03-31 or 31/03/2026.", aliases: ["insurance", "insuranceexpirydate"] },
-  { field: "invoiceNumber", header: "Invoice number", note: "", aliases: ["invoiceno", "invoice"] },
-  { field: "invoiceDate", header: "Invoice date", note: "Date." },
-  { field: "dispatchDate", header: "Dispatch date", note: "Date." },
-  { field: "iotMake", header: "IoT make", note: "", aliases: ["iot"] },
-  { field: "remark", header: "Remark", note: "", aliases: ["remarks", "note", "notes"] },
+  { field: "insuranceExpiry", header: "Insurance Expiry Date", note: "Date, e.g. 2026-03-31 or 31/03/2026.", aliases: ["insurance", "insuranceexpiry"] },
+  { field: "invoiceNumber", header: "Invoice Number", note: "", aliases: ["invoiceno", "invoice"] },
+  { field: "invoiceDate", header: "Invoice Date", note: "Date." },
 ];
+
+// Header for a field as the user sees it (the two "Contact" columns get their owner).
+const FIELD_LABEL: Record<BulkField, string> = Object.fromEntries(
+  TEMPLATE_COLUMNS.map((c) => [c.field, c.field === "areaManagerContact" ? "Area Manager Contact" : c.field === "tlContact" ? "TL Contact" : c.header]),
+) as Record<BulkField, string>;
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9/]+/g, "");
 const HEADER_MAP = new Map<string, BulkField>();
 for (const c of TEMPLATE_COLUMNS) {
-  HEADER_MAP.set(squash(c.header), c.field);
+  if (c.header !== "Contact") HEADER_MAP.set(squash(c.header), c.field);
   for (const a of c.aliases ?? []) HEADER_MAP.set(squash(a), c.field);
 }
+// "Contact" / "Mobile" / "Number" columns take their meaning from the column before.
+const CONTACT_HEADERS = new Set(["contact", "contactno", "contactnumber", "mobile", "mobileno", "phone", "number"]);
+const CONTACT_FOR: Partial<Record<BulkField, BulkField>> = { areaManager: "areaManagerContact", tlName: "tlContact", driverName: "driverMobile" };
 
 export type RawBulkRow = { row: number } & Partial<Record<BulkField, string>>;
 
@@ -76,7 +97,13 @@ export function parseTable(table: string[][]): { rows: RawBulkRow[]; ignored: st
   const clean = table.map((r) => r.map((c) => (c ?? "").trim()));
   const headIdx = clean.findIndex((r) => r.some((c) => HEADER_MAP.get(squash(c)) === "chassisNo"));
   if (headIdx < 0) throw new Error('No "Chassis No." column found. Use the template, or make sure the first row has the column names.');
-  const head = clean[headIdx].map((h) => HEADER_MAP.get(squash(h)) ?? null);
+  const head: (BulkField | null)[] = [];
+  clean[headIdx].forEach((h, i) => {
+    const k = squash(h);
+    const prev = head[i - 1];
+    const contactOf = prev ? CONTACT_FOR[prev] : undefined;
+    head.push(CONTACT_HEADERS.has(k) && contactOf ? contactOf : HEADER_MAP.get(k) ?? null);
+  });
   const ignored = clean[headIdx].filter((h, i) => h && !head[i]);
   const matched = clean[headIdx].filter((h, i) => h && head[i]);
   const rows: RawBulkRow[] = [];
@@ -117,10 +144,26 @@ const pickOne = <T extends string>(v: string | undefined, map: Record<string, T>
   return map[k] ?? "invalid";
 };
 const CATEGORY: Record<string, Category> = { "2w": "2w", "2wheeler": "2w", twowheeler: "2w", "3w": "3w", "3wheeler": "3w", threewheeler: "3w" };
+
+// Words the tracker uses in the Vehicle No. column for "no number yet".
+const NOT_REGISTERED = /^(not\s*registered|unregistered|not\s*reg(d)?|na|n\/a|nil|none|-+|pending|applied|awaited|tbd)$/i;
+
+// City names as the sheets write them -> the platform's name (squashed keys).
+const CITY_ALIAS: Record<string, string> = {
+  gurgaon: "gurugram",
+  ggn: "gurugram",
+  bengaluru: "bangalore",
+  blr: "bangalore",
+  ahmedabad: "ahemdabad",
+  amd: "ahemdabad",
+  newdelhi: "delhi",
+  bombay: "mumbai",
+  madras: "chennai",
+};
+const placeKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const MODEL: Record<string, BusinessModel> = { renting: "renting", rent: "renting", rental: "renting", leasing: "leasing", lease: "leasing" };
 const DEPLOY: Record<string, DeploymentStatus> = { deployed: "deployed", deploy: "deployed", active: "deployed", idle: "idle" };
 const COND: Record<string, Condition> = { fit: "fit", unfit: "unfit", notfit: "unfit" };
-const VARIANT_CATEGORY: Record<string, Category> = { box: "3w", loader: "3w" };
 
 export type BulkDefaults = {
   cityId: string;
@@ -149,11 +192,19 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
     tx.select({ id: hubs.id, name: hubs.name, cityId: hubs.cityId }).from(hubs),
   ]);
   const cityById = new Map(cityList.map((c) => [c.id, c]));
-  const cityByName = new Map(cityList.map((c) => [c.name.trim().toLowerCase(), c]));
+  const cityByKey = new Map(cityList.map((c) => [placeKey(c.name), c]));
+  const findCity = (name: string) => {
+    const k = placeKey(name);
+    return cityByKey.get(k) ?? (CITY_ALIAS[k] ? cityByKey.get(CITY_ALIAS[k]) : undefined);
+  };
   const hubById = new Map(hubList.map((h) => [h.id, h]));
 
   const chassisList = raw.map((r) => (r.chassisNo ?? "").toUpperCase().replace(/[\s-]+/g, "")).filter(Boolean);
-  const regList = raw.map((r) => (r.registrationNo ?? "").toUpperCase().replace(/[\s-]+/g, "")).filter(Boolean);
+  const regOf = (v: string | undefined) => {
+    const t = (v ?? "").trim();
+    return NOT_REGISTERED.test(t) ? "" : t.toUpperCase().replace(/[\s-]+/g, "");
+  };
+  const regList = raw.map((r) => regOf(r.registrationNo)).filter(Boolean);
   const existingChassis = new Set<string>();
   const existingReg = new Map<string, string>();
   for (let i = 0; i < chassisList.length; i += 1000) {
@@ -171,7 +222,7 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
     const errors: string[] = [];
     const warnings: string[] = [];
     const chassisNo = (r.chassisNo ?? "").toUpperCase().replace(/[\s-]+/g, "");
-    const registrationNo = (r.registrationNo ?? "").toUpperCase().replace(/[\s-]+/g, "") || null;
+    const registrationNo = regOf(r.registrationNo) || null;
 
     if (!chassisNo) errors.push("Chassis number is missing");
     else if (!/^[A-Z0-9]{6,25}$/.test(chassisNo)) errors.push("Chassis number must be 6-25 letters and digits");
@@ -189,7 +240,7 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
     const variant = (r.variant ?? "").trim() || d.variant.trim() || null;
     let category = pickOne(r.category, CATEGORY);
     if (category === "invalid") errors.push(`Category "${r.category}" is not 2W or 3W`);
-    if (!category) category = d.category || (variant ? VARIANT_CATEGORY[variant.toLowerCase()] ?? null : null);
+    if (!category) category = variantCategory(variant) ?? (d.category || null);
     if (!category) errors.push("Category is missing (2W or 3W), and no default is set");
 
     let businessModel = pickOne(r.businessModel, MODEL);
@@ -206,12 +257,13 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
     if (deploymentStatus === "deployed" && !businessModel) errors.push("A Deployed vehicle needs a business model (Renting or Leasing)");
 
     // City / hub: from the row by name, otherwise the defaults.
-    let city = r.city ? cityByName.get(r.city.trim().toLowerCase()) : d.cityId ? cityById.get(d.cityId) : undefined;
+    let city = r.city ? findCity(r.city) : d.cityId ? cityById.get(d.cityId) : undefined;
     if (r.city && !city) errors.push(`City "${r.city}" is not in the platform`);
     let hub = undefined as (typeof hubList)[number] | undefined;
     if (r.hub) {
-      const name = r.hub.trim().toLowerCase();
-      const matches = hubList.filter((h) => h.name.trim().toLowerCase() === name && (!city || h.cityId === city.id));
+      // "Sector -5", "Sector-5" and "sector 5" are the same hub.
+      const name = placeKey(r.hub);
+      const matches = hubList.filter((h) => placeKey(h.name) === name && (!city || h.cityId === city.id));
       hub = matches[0];
       if (!hub) errors.push(`Hub "${r.hub}" is not in ${city ? city.name : "the platform"}`);
       else if (!city) city = cityById.get(hub.cityId);
@@ -245,6 +297,7 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
       deploymentStatus ? (deploymentStatus === "deployed" ? "Deployed" : "Idle") : null,
       condition ? (condition === "fit" ? "Fit" : "Unfit") : null,
       businessModel ? (businessModel === "renting" ? "Renting" : "Leasing") : null,
+      businessModel ? clientForModel(businessModel as BusinessModel, t(r.client), category as Category | null) : t(r.client),
       city && hub ? `${city.name} / ${hub.name}` : null,
     ]
       .filter(Boolean)
@@ -267,7 +320,7 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
             make: t(r.make),
             model: t(r.model),
             owner: t(r.owner),
-            client: businessModel === "renting" ? RENTING_CLIENT : t(r.client),
+            client: clientForModel(businessModel as BusinessModel | null, t(r.client), category as Category),
             businessModel: businessModel as BusinessModel | null,
             deploymentStatus: deploymentStatus as DeploymentStatus,
             condition: condition as Condition,
@@ -281,7 +334,13 @@ export async function checkRows(tx: Tx, raw: RawBulkRow[], d: BulkDefaults): Pro
             invoiceDate,
             dispatchDate,
             iotMake: t(r.iotMake),
+            iotNumber: t(r.iotNumber),
             remark: t(r.remark),
+            // Everything the row said, under the sheet's own headers (IoT number,
+            // TL and driver details have no column of their own).
+            sourceData: Object.fromEntries(
+              TEMPLATE_COLUMNS.filter((c) => (r[c.field] ?? "").trim()).map((c) => [FIELD_LABEL[c.field], (r[c.field] ?? "").trim()]),
+            ),
           }
         : undefined,
     };

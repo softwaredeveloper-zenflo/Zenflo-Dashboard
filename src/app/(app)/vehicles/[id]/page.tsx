@@ -139,6 +139,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               ["Dispatch date", v.dispatchDate ? formatDate(v.dispatchDate) : null],
               ["Invoice", v.invoiceNumber ? `${v.invoiceNumber}${v.invoiceDate ? ` (${formatDate(v.invoiceDate)})` : ""}` : null],
               ["IOT make", v.iotMake],
+              ["IOT number", v.iotNumber],
               ["Sheet description", v.statusNote],
               ["Other remark", v.otherRemark],
               ["Remark", v.remark],

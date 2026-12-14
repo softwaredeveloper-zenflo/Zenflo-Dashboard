@@ -100,8 +100,16 @@ export function nextMovementStatuses(status: string): string[] {
   }
 }
 
-// Every Renting vehicle is run for Porter, so its client is always Porter.
+// Known variants -> category (keys squashed: lower-case, no spaces or punctuation).
+export const VARIANT_CATEGORY: Record<string, Category> = { box: "3w", loader: "3w", pixipod: "2w", pixi: "2w" };
+export const variantCategory = (variant: string | null | undefined): Category | null =>
+  VARIANT_CATEGORY[(variant ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "")] ?? null;
+
+// Every Renting 3-Wheeler is run for Porter, so its client is always Porter.
+// Rental 2-Wheelers go to different clients (Blinkit and others), so theirs is
+// kept as entered; a Rental 2W with no client stays blank.
 export const RENTING_CLIENT = "Porter";
-export function clientForModel(businessModel: BusinessModel | null, client: string | null): string | null {
-  return businessModel === "renting" ? RENTING_CLIENT : client;
+export function clientForModel(businessModel: BusinessModel | null, client: string | null, category: Category | null = null): string | null {
+  if (businessModel !== "renting") return client;
+  return category === "2w" ? client : RENTING_CLIENT;
 }

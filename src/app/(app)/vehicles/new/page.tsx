@@ -32,6 +32,7 @@ export default async function NewVehiclePage() {
     invoiceNumber: "",
     invoiceDate: "",
     iotMake: "",
+    iotNumber: "",
     statusNote: "",
     otherRemark: "",
     remark: "",

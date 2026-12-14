@@ -48,6 +48,7 @@ export async function GET(req: Request) {
     { header: "Invoice number", value: (r) => r.v.invoiceNumber },
     { header: "Invoice date", value: (r) => r.v.invoiceDate, type: "date" },
     { header: "IoT make", value: (r) => r.v.iotMake },
+    { header: "IoT number", value: (r) => r.v.iotNumber, width: 18 },
     { header: "Status note", value: (r) => r.v.statusNote, width: 30 },
     { header: "Remark", value: (r) => r.v.remark, width: 30 },
     { header: "Other remark", value: (r) => r.v.otherRemark, width: 30 },
