@@ -314,7 +314,7 @@ const TOOLS: Tool[] = [
   {
     name: "daily_targets",
     description:
-      "Rental operations daily targets from the Daily Target Google Sheet: per city (Delhi, Gurgaon, Noida, Bangalore) area manager, deployed vehicles (total), active vehicles (fit) and unfit vehicles (deployed − active), login target, achieved logins, previous-day logins, onboarding, rent per day (Delhi NCR ₹550, Bangalore ₹600), target revenue (login target × rent) and actual revenue (achieved logins × rent); parking-hub targets (allocated, active, unfit = allocated − active); and day-by-day history of target vs achieved. Achieved for a day is known once the next day's sheet is filled. A target of 0 means no target was set that day (mostly Sundays): report its logins and revenue as earned, never as 0% or a missed target.",
+      "Rental operations daily targets from the Daily Target Google Sheet: per city (Delhi, Gurgaon, Noida, Bangalore) area manager, deployed vehicles (total), active vehicles (fit) and unfit vehicles (deployed − active), login target, achieved logins, previous-day logins, onboarding, rent per day (Delhi NCR ₹550, Bangalore ₹600, half on Sundays: ₹275 and ₹300), target revenue (login target × rent) and actual revenue (achieved logins × rent); parking-hub targets (allocated, active, unfit = allocated − active); and day-by-day history of target vs achieved. Achieved for a day is known once the next day's sheet is filled. A target of 0 means no target was set that day (mostly Sundays): report its logins and revenue as earned, never as 0% or a missed target.",
     parameters: {
       type: "object",
       properties: {

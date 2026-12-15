@@ -13,6 +13,7 @@
 //
 // Revenue is rent per vehicle per day: target revenue = login target x rent,
 // actual revenue = achieved logins x rent (known once achieved is known).
+// On Sundays the rent is half, so a Sunday's rate is half the weekday rent.
 
 export type CityRow = {
   city: string;
@@ -24,7 +25,8 @@ export type CityRow = {
   actual: number | null;
   prevDayLogins: number | null;
   onboarding: number;
-  rate: number; // rent per login per day (rupees)
+  rate: number; // rent per login on this day (rupees; half on Sundays)
+  baseRate: number; // full weekday rent per day
   targetRevenue: number; // target x rate
   sheetRevenue: number; // the sheet's own Revenue cell
 };
@@ -147,7 +149,12 @@ export const NO_TARGET = "No target set";
 export const weekday = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
 export const noTargetNote = (day: string) => `${NO_TARGET} for ${weekday(day)} in the sheet`;
 
-export const RENT_NOTE = `₹${NCR_RENT}/day Delhi NCR · ₹${BANGALORE_RENT}/day Bangalore`;
+// Rent is charged at half on Sundays.
+export const SUNDAY_RENT_FACTOR = 0.5;
+export const isSunday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay() === 0;
+export const rentFactor = (day: string) => (isSunday(day) ? SUNDAY_RENT_FACTOR : 1);
+
+export const RENT_NOTE = `₹${NCR_RENT}/day Delhi NCR · ₹${BANGALORE_RENT}/day Bangalore · half rent on Sundays`;
 
 export function cityKey(city: string): string {
   const c = norm(city);
@@ -217,7 +224,7 @@ export function parseTargets(csv: string): TargetsData {
           actual: get(col.actual),
           prevDayLogins: get(col.prev),
           onboarding: get(col.onboarding) ?? 0,
-          ...money(city, get(col.target) ?? 0, get(col.revenue) ?? 0),
+          ...money(city, current.day, get(col.target) ?? 0, get(col.revenue) ?? 0),
         });
       }
       r--; // let the loop see the row that ended the table
@@ -262,11 +269,22 @@ export function parseTargets(csv: string): TargetsData {
   return { days, history: buildHistory(days) };
 }
 
-// Rate, target revenue and the sheet's revenue for one city row.
-function money(city: string, target: number, sheetRevenue: number) {
-  const rate = rentPerDay(city) ?? (target > 0 && sheetRevenue > 0 ? Math.round(sheetRevenue / target) : 0);
-  return { rate, targetRevenue: target * rate, sheetRevenue };
+// Rate, target revenue and the sheet's revenue for one city row. Fixed rents
+// are halved on Sundays; a rate worked out from the sheet's own revenue is
+// already that day's rate.
+function money(city: string, day: string, target: number, sheetRevenue: number) {
+  const fixed = rentPerDay(city);
+  const derived = target > 0 && sheetRevenue > 0 ? Math.round(sheetRevenue / target) : 0;
+  const rate = fixed !== null ? fixed * rentFactor(day) : derived;
+  const baseRate = fixed ?? Math.round(derived / rentFactor(day));
+  return { rate, baseRate, targetRevenue: target * rate, sheetRevenue };
 }
+
+const prevDayOf = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+};
 
 export function totals(b: DayBlock): DayTotals {
   const sum = (f: (c: CityRow) => number | null) => b.cities.reduce((s, c) => s + (f(c) ?? 0), 0);
@@ -278,7 +296,8 @@ export function totals(b: DayBlock): DayTotals {
     targetRevenue: sum((c) => c.targetRevenue),
     onboarding: sum((c) => c.onboarding),
     prevDayLogins: sum((c) => c.prevDayLogins),
-    prevDayRevenue: sum((c) => (c.prevDayLogins ?? 0) * c.rate),
+    // Previous day's logins earn that day's rent (half if it was a Sunday).
+    prevDayRevenue: sum((c) => (c.prevDayLogins ?? 0) * c.baseRate * rentFactor(prevDayOf(b.day))),
   };
 }
 

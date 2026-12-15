@@ -16,6 +16,10 @@ export type Breakdown = {
   barClass: string;
   display?: string;
   note?: string;
+  // Optional part of value (e.g. the approved share of a month's expenses),
+  // drawn inside the bar from its left end.
+  part?: number;
+  partClass?: string;
 };
 
 // Dashboard summary card. A card with a breakdown is a button: clicking it
@@ -136,7 +140,9 @@ export function StatCard({
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            aria-controls={id}
+            // Only while open: the dropdown exists only then, and leaving it out
+            // of the server HTML keeps useId out of hydration (it mismatched).
+            aria-controls={open ? id : undefined}
             className="preserve-3d block h-full w-full rounded-lg p-5 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {head}
@@ -193,11 +199,18 @@ export function StatCard({
                     <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
                       <div
                         className={cn(
-                          "h-2 origin-left animate-grow rounded-full",
+                          "h-2 origin-left animate-grow overflow-hidden rounded-full",
                           b.barClass,
                         )}
                         style={{ width: `${pct}%` }}
-                      />
+                      >
+                        {b.part !== undefined && b.value > 0 ? (
+                          <div
+                            className={cn("h-2", b.partClass ?? "bg-emerald-600")}
+                            style={{ width: `${Math.min(100, (b.part / b.value) * 100)}%` }}
+                          />
+                        ) : null}
+                      </div>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {pct}% of {title.toLowerCase()}

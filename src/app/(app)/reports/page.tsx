@@ -164,6 +164,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
 
       {r.targets ? <TargetsReport tg={r.targets} /> : null}
 
+      <MonthExpenses mx={x.month} />
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle>Last 14 days</CardTitle>
@@ -349,6 +351,96 @@ function ResolvedTickets({
         </div>
       ) : null}
       {total > list.length ? <p className="px-6 pb-4 text-xs text-muted-foreground">Showing the first {list.length} of {num(total)}. Open in Service Tickets to see all.</p> : null}
+    </Card>
+  );
+}
+
+// This month's expenses (1st to the report day): total, approved, pending and
+// rejected, then a city-wise split with the approved share of each city.
+function MonthExpenses({ mx }: { mx: DailyReport["expenses"]["month"] }) {
+  const range = `${formatDate(mx.from)} – ${formatDate(mx.to)}`;
+  const max = Math.max(1, ...mx.cities.map((c) => c.amount));
+  const figs = [
+    { label: "Total expenses", value: rupees(mx.amount), note: `${num(mx.count)} raised`, cls: "text-slate-900" },
+    { label: "Approved", value: rupees(mx.approved), note: `${num(mx.approvedCount)} · ${mx.approvedPct}% of the total`, cls: "text-emerald-700" },
+    { label: "Pending approval", value: rupees(mx.pending), note: `${num(mx.pendingCount)} waiting`, cls: "text-amber-600" },
+    { label: "Rejected", value: rupees(mx.rejected), note: `${num(mx.rejectedCount)} rejected`, cls: "text-red-600" },
+  ];
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <CardTitle>Expenses · {mx.label}</CardTitle>
+          <Link href={`/expenses?month=${mx.from.slice(0, 7)}`} className="text-sm font-medium text-primary hover:underline">
+            Open in Expense Management
+          </Link>
+        </div>
+        <p className="text-sm text-muted-foreground">By month of the expense, {range}.</p>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {figs.map((g) => (
+            <div key={g.label} className="rounded-lg border border-slate-100 bg-slate-50/60 p-3">
+              <p className="text-xs font-medium text-muted-foreground">{g.label}</p>
+              <p className={`mt-0.5 text-xl font-semibold tabular-nums ${g.cls}`}>{g.value}</p>
+              <p className="text-xs text-muted-foreground">{g.note}</p>
+            </div>
+          ))}
+        </div>
+        <div>
+          <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+            <span>Approved {mx.approvedPct}%</span>
+            <span>{rupees(mx.approved)} of {rupees(mx.amount)}</span>
+          </div>
+          <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100">
+            {mx.amount > 0 ? (
+              <>
+                <div className="bg-emerald-600" style={{ width: `${(mx.approved / mx.amount) * 100}%` }} title="Approved" />
+                <div className="bg-amber-400" style={{ width: `${(mx.pending / mx.amount) * 100}%` }} title="Pending" />
+                <div className="bg-red-400" style={{ width: `${(mx.rejected / mx.amount) * 100}%` }} title="Rejected" />
+              </>
+            ) : null}
+          </div>
+        </div>
+      </CardContent>
+      {mx.cities.length ? (
+        <div className="overflow-x-auto">
+          <Table>
+            <thead>
+              <tr>
+                <Th>City</Th>
+                <Th className="text-right">Expenses</Th>
+                <Th className="text-right">Total</Th>
+                <Th className="text-right">Approved</Th>
+                <Th className="text-right">Pending</Th>
+                <Th className="w-1/4">Approved share</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {mx.cities.map((c) => (
+                <tr key={c.city}>
+                  <Td className="font-medium">{c.city}</Td>
+                  <Td className="text-right tabular-nums">{num(c.count)}</Td>
+                  <Td className="text-right font-semibold tabular-nums">{rupees(c.amount)}</Td>
+                  <Td className="text-right tabular-nums text-emerald-700">{c.approved ? rupees(c.approved) : "-"}</Td>
+                  <Td className="text-right tabular-nums text-amber-600">{c.pending ? rupees(c.pending) : "-"}</Td>
+                  <Td>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100" title={`${rupees(c.approved)} approved of ${rupees(c.amount)}`}>
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-300" style={{ width: `${(c.amount / max) * 100}%` }}>
+                        <div className="h-2 bg-emerald-600" style={{ width: `${c.amount > 0 ? (c.approved / c.amount) * 100 : 0}%` }} />
+                      </div>
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      ) : (
+        <CardContent>
+          <p className="text-sm text-muted-foreground">No expenses this month yet.</p>
+        </CardContent>
+      )}
     </Card>
   );
 }

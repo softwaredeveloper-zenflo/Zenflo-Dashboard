@@ -38,7 +38,11 @@ export function ZenfloMark({
   className?: string;
   label?: string;
 }) {
-  const uid = React.useId().replace(/:/g, "");
+  // Gradient ids must match between the server HTML and the browser. useId
+  // can differ there (it caused a hydration mismatch), so the ids come from
+  // the props instead. Two marks with the same props draw identical gradients,
+  // so sharing an id between them is harmless.
+  const uid = `${size}-${track}-${orbit ? 1 : 0}${float ? 1 : 0}`;
   const root = React.useRef<HTMLSpanElement>(null);
   const spinner = React.useRef<HTMLSpanElement>(null);
   const tilt = maxTilt ?? (size >= 80 ? 28 : 22);

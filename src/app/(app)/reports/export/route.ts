@@ -227,6 +227,11 @@ export async function GET(req: Request) {
       value: x.monthAmount,
       money: true,
     },
+    { section: `Expenses · ${x.month.label}`, measure: "Expenses this month", value: x.month.count },
+    { section: `Expenses · ${x.month.label}`, measure: "Total amount this month", value: x.month.amount, money: true },
+    { section: `Expenses · ${x.month.label}`, measure: "Approved amount this month", value: x.month.approved, money: true },
+    { section: `Expenses · ${x.month.label}`, measure: "Pending amount this month", value: x.month.pending, money: true },
+    { section: `Expenses · ${x.month.label}`, measure: "Rejected amount this month", value: x.month.rejected, money: true },
     {
       section: "Expenses",
       measure: "Pending amounts typed as text",
@@ -279,6 +284,7 @@ export async function GET(req: Request) {
   type Tk = (typeof t.cities)[number];
   type Rs = (typeof t.resolvedList)[number];
   type Ex = (typeof x.cities)[number];
+  type Em = (typeof x.month.cities)[number];
   type Tr = (typeof trend)[number];
   type Tg = NonNullable<typeof r.targets>["cities"][number];
 
@@ -370,6 +376,17 @@ export async function GET(req: Request) {
             type: "money",
             width: 16,
           },
+        ],
+      },
+      {
+        name: "Expenses this month",
+        rows: x.month.cities,
+        cols: [
+          { header: "City", value: (c: Em) => c.city, width: 20 },
+          { header: "Expenses", value: (c: Em) => c.count, type: "number", width: 12 },
+          { header: "Total", value: (c: Em) => c.amount, type: "money", width: 16 },
+          { header: "Approved", value: (c: Em) => c.approved, type: "money", width: 16 },
+          { header: "Pending", value: (c: Em) => c.pending, type: "money", width: 16 },
         ],
       },
       ...(r.targets

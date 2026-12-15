@@ -14,6 +14,11 @@ const TZ = "Asia/Kolkata";
 const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
 // True when a timestamp falls on the given India-time calendar day.
 const onDay = (col: AnyColumn, day: string) => sql`(${col} at time zone 'Asia/Kolkata')::date = ${day}::date`;
+// Month of an expense, as on the Expenses page: its expense date, or the
+// India-time submission date when the form left the date out.
+const expenseDate = sql`coalesce(${expenses.expenseDate}, (${expenses.submittedAt} at time zone 'Asia/Kolkata')::date)`;
+// Expenses of the report day's month, from the 1st up to the report day.
+const expenseInMonth = (day: string) => sql`${expenseDate} between date_trunc('month', ${day}::date)::date and ${day}::date`;
 const inMonthOf = (col: AnyColumn, day: string) =>
   sql`(${col} at time zone 'Asia/Kolkata')::date between date_trunc('month', ${day}::date)::date and ${day}::date`;
 
@@ -60,6 +65,8 @@ export async function buildDailyReport(day: string) {
     tkResolved,
     [ex],
     exCities,
+    [exMonth],
+    exMonthCities,
     [health],
     syncs,
   ] = await Promise.all([
@@ -217,6 +224,32 @@ export async function buildDailyReport(day: string) {
       .where(onDay(expenses.submittedAt, day))
       .groupBy(sql`1`)
       .orderBy(sql`3 desc`),
+    // Expenses of the month so far (by month of the expense), and how much was approved.
+    db
+      .select({
+        count: n(sql`count(*)`),
+        amount: n(sql`coalesce(sum(${expenses.amount}), 0)`),
+        approvedCount: n(sql`count(*) filter (where ${expenses.status} = 'approved')`),
+        approved: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'approved'), 0)`),
+        pendingCount: n(sql`count(*) filter (where ${expenses.status} = 'pending')`),
+        pending: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'pending'), 0)`),
+        rejectedCount: n(sql`count(*) filter (where ${expenses.status} = 'rejected')`),
+        rejected: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'rejected'), 0)`),
+      })
+      .from(expenses)
+      .where(expenseInMonth(day)),
+    db
+      .select({
+        city: sql<string>`coalesce(${expenses.city}, 'Not given')`,
+        count: n(sql`count(*)`),
+        amount: n(sql`coalesce(sum(${expenses.amount}), 0)`),
+        approved: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'approved'), 0)`),
+        pending: n(sql`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'pending'), 0)`),
+      })
+      .from(expenses)
+      .where(expenseInMonth(day))
+      .groupBy(sql`1`)
+      .orderBy(sql`3 desc`),
     db
       .select({ failedEmails: n(sql`count(*) filter (where ${emailOutbox.status} = 'failed')`) })
       .from(emailOutbox),
@@ -251,7 +284,18 @@ export async function buildDailyReport(day: string) {
       })),
     },
     tickets: { ...tk, resolvedEarlier: tk.resolved - tk.resolvedSameDay, cities: tkCities, resolvedList: tkResolved },
-    expenses: { ...ex, cities: exCities },
+    expenses: {
+      ...ex,
+      cities: exCities,
+      month: {
+        ...exMonth,
+        label: new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: TZ, month: "long", year: "numeric" }),
+        from: `${day.slice(0, 8)}01`,
+        to: day,
+        approvedPct: exMonth.amount > 0 ? Math.round((exMonth.approved / exMonth.amount) * 100) : 0,
+        cities: exMonthCities,
+      },
+    },
     health: {
       ...health,
       vehicleSync: syncAt(syncs[SETTING_KEYS.vehicleSheetLastSync]),

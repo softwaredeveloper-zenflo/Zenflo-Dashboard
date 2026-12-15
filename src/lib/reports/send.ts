@@ -152,7 +152,7 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
       { label: "Active drivers", value: num(d.active), note: `${num(d.onVehicleNow)} on a vehicle now`, tone: "slate" },
       { label: "Tickets raised today", value: num(t.raised), note: `${num(t.resolved)} resolved today (${resolution})`, tone: "amber" },
       { label: "Movements today", value: num(m.requested), note: `${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval`, tone: "teal" },
-      { label: "Expenses today", value: rupees(x.submittedAmount), note: `${num(x.submitted)} submitted · ${rupees(x.monthAmount)} this month`, tone: "green" },
+      { label: "Expenses today", value: rupees(x.submittedAmount), note: `${num(x.submitted)} submitted · this month ${rupees(x.month.amount)}, ${rupees(x.month.approved)} approved`, tone: "green" },
       ...(tg
         ? [
             {
@@ -237,9 +237,21 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
           ["Submitted today", `${num(x.submitted)} worth ${rupees(x.submittedAmount)}`],
           ["Decided today", `${num(x.approved)} approved (${rupees(x.approvedAmount)}), ${num(x.rejected)} rejected`],
           ["Pending approval", `${num(x.pendingNow)} worth ${rupees(x.pendingAmountNow)}${x.needsReview ? ` (${num(x.needsReview)} with an unclear amount)` : ""}`],
-          ["This month so far", rupees(x.monthAmount)],
         ],
         table: { head: ["City", "Expenses today", "Amount"], rows: x.cities.map((c) => [c.city, num(c.count), rupees(c.amount)]) },
+      },
+      {
+        title: `Expenses · ${x.month.label} so far`,
+        rows: [
+          ["Total", `${rupees(x.month.amount)} (${num(x.month.count)} raised)`],
+          ["Approved", `${rupees(x.month.approved)} (${num(x.month.approvedCount)}, ${x.month.approvedPct}% of the total)`],
+          ["Pending approval", `${rupees(x.month.pending)} (${num(x.month.pendingCount)})`],
+          ["Rejected", `${rupees(x.month.rejected)} (${num(x.month.rejectedCount)})`],
+        ],
+        table: {
+          head: ["City", "Expenses", "Total", "Approved", "Pending"],
+          rows: x.month.cities.map((c) => [c.city, num(c.count), rupees(c.amount), rupees(c.approved), rupees(c.pending)]),
+        },
       },
       {
         title: "Data health",

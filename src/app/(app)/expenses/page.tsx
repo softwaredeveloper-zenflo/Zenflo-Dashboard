@@ -3,6 +3,7 @@ import { syncExpenseSheetNow } from "@/actions/expenses";
 import { ExpenseList, type ExpenseRow } from "@/components/expense-list";
 import { FilterBar, FilterSelect, Pagination, SearchInput } from "@/components/list-tools";
 import { SheetSync } from "@/components/sheet-sync";
+import { MonthPicker } from "@/components/month-picker";
 import { StatCard } from "@/components/stat-card";
 import { Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { db } from "@/db";
@@ -32,7 +33,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
 
   const amount = sql<number>`coalesce(sum(${expenses.amount}), 0)`.mapWith(Number);
   const monthKey = sql<string>`to_char(coalesce(${expenses.expenseDate}, (${expenses.submittedAt} at time zone 'Asia/Kolkata')::date), 'YYYY-MM')`;
-  const [[stats], [{ total }], rows, byCategory, cities, categories, hubs, ams, months, lastSync, byCity, byMonth, byHubMonth] = await Promise.all([
+  const [[stats], [{ total }], rows, byCategory, cities, categories, hubs, ams, months, lastSync, cardSplit, byMonth, byHubMonth] = await Promise.all([
     db
       .select({
         count: sql<number>`count(*)`.mapWith(Number),
@@ -94,13 +95,20 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
       .where(isNotNull(expenses.expenseDate))
       .orderBy(sql`1 desc`),
     lastExpenseSheetSync(),
-    // City-wise split for the Total expenses card (follows the filters, not the status).
+    // Split for the Total expenses card, with how much was approved: month by
+    // month for all time, city by city once a month is picked (follows the
+    // filters, not the status).
     db
-      .select({ city: sql<string>`coalesce(${expenses.city}, 'Not given')`, amount, count: sql<number>`count(*)`.mapWith(Number) })
+      .select({
+        key: f.month ? sql<string>`coalesce(${expenses.city}, 'Not given')` : monthKey,
+        amount,
+        approved: sql<number>`coalesce(sum(${expenses.amount}) filter (where ${expenses.status} = 'approved'), 0)`.mapWith(Number),
+        count: sql<number>`count(*)`.mapWith(Number),
+      })
       .from(expenses)
       .where(base)
       .groupBy(sql`1`)
-      .orderBy(sql`2 desc`),
+      .orderBy(f.month ? sql`2 desc` : sql`1 desc`),
     // Month-wise summary (month of the expense; submission month when the date is missing).
     db
       .select({
@@ -153,7 +161,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([hub, inCities]) => ({ value: hub, label: f.city || inCities.length === 1 ? (f.city ? hub : `${inCities[0]} / ${hub}`) : `${hub} (${inCities.join(", ")})` }));
   const monthName = (m: string, short = false) =>
-    new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: short ? "short" : "long", year: short ? "2-digit" : "numeric" });
+    new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: short ? "short" : "long", year: short ? "2-digit" : "numeric", timeZone: "Asia/Kolkata" });
 
   const sheetId = process.env.EXPENSES_SHEET_ID?.trim();
   const sheetUrl = sheetId ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit` : null;
@@ -188,33 +196,45 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
         </CardContent>
       </Card>
 
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">{f.month ? monthName(f.month) : "All time"}</h2>
+          <p className="text-sm text-muted-foreground">
+            {f.month ? "Expenses dated in this month. Pick another month or All time." : "Every expense so far. Pick a month to see only that month."}
+          </p>
+        </div>
+        <MonthPicker basePath="/expenses" params={f} value={f.month} months={months.map((m) => m.v)} />
+      </div>
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
-          title="Total expenses"
+          title={f.month ? `Total expenses · ${monthName(f.month, true)}` : "Total expenses"}
           total={Math.round(stats.amount)}
           display={rupees(stats.amount)}
           note={`${stats.count.toLocaleString("en-IN")} expense(s) raised`}
           accent="border-t-slate-700"
-          breakdownHint="Click to see city-wise expenses"
-          breakdown={byCity.map((c, i) => ({
-            label: c.city,
-            value: Math.round(c.amount),
-            display: rupees(c.amount),
-            note: `${c.count} raised`,
-            href: c.city === "Not given" ? undefined : qs({ city: c.city, page: "" }),
-            barClass: ["bg-teal-500", "bg-sky-500", "bg-violet-500", "bg-amber-500", "bg-rose-500", "bg-slate-500"][i % 6],
+          breakdownHint={f.month ? "Click to see city-wise total and approved amount" : "Click to see each month's total and approved amount"}
+          breakdown={cardSplit.map((m) => ({
+            label: f.month ? m.key : monthName(m.key),
+            value: Math.round(m.amount),
+            display: rupees(m.amount),
+            note: `${rupees(m.approved)} approved (${m.amount > 0 ? Math.round((m.approved / m.amount) * 100) : 0}%) · ${m.count.toLocaleString("en-IN")} raised`,
+            href: f.month ? (m.key === "Not given" ? undefined : qs({ city: m.key, page: "" })) : qs({ month: m.key, page: "" }),
+            barClass: "bg-slate-300",
+            part: Math.round(m.approved),
+            partClass: "bg-emerald-600",
           }))}
         />
         <StatCard
-          title="Pending approval"
+          title={f.month ? `Pending · ${monthName(f.month, true)}` : "Pending approval"}
           total={stats.pendingCount}
           note={`${rupees(stats.pendingAmount)} waiting for a decision`}
           href={qs({ status: "pending" })}
           accent="border-t-amber-500"
         />
-        <StatCard title="Approved" total={Math.round(stats.approvedAmount)} display={rupees(stats.approvedAmount)} href={qs({ status: "approved" })} accent="border-t-emerald-600" />
+        <StatCard title={f.month ? `Approved · ${monthName(f.month, true)}` : "Approved"} note={stats.amount > 0 ? `${Math.round((stats.approvedAmount / stats.amount) * 100)}% of the total` : undefined} total={Math.round(stats.approvedAmount)} display={rupees(stats.approvedAmount)} href={qs({ status: "approved" })} accent="border-t-emerald-600" />
         <StatCard
-          title="Rejected"
+          title={f.month ? `Rejected · ${monthName(f.month, true)}` : "Rejected"}
           total={stats.rejectedCount}
           note={stats.checkCount ? `${stats.checkCount} amount(s) typed as text need checking` : undefined}
           href={qs({ status: "rejected" })}
@@ -346,7 +366,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
             name="month"
             label="Month of expense"
             value={f.month}
-            options={months.map((m) => ({ value: m.v, label: new Date(`${m.v}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) }))}
+            options={months.map((m) => ({ value: m.v, label: new Date(`${m.v}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) }))}
           />
           <FilterSelect name="check" label="Amount" value={f.check} options={[{ value: "1", label: "Needs checking" }]} />
         </FilterBar>
