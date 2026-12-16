@@ -51,15 +51,17 @@ export const MOVEMENT_TYPES = [
   "client_to_zenflo_hub",
   "operation_to_plant",
   "leasing_to_plant",
+  "megahub_to_operation",
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 // The types a new movement request can use, in the order shown on the form.
-export const REQUESTABLE_MOVEMENT_TYPES = ["hub_to_hub", "plant_to_operation", "plant_to_leasing", "operation_to_megahub", "client_to_zenflo_hub"] as const;
+export const REQUESTABLE_MOVEMENT_TYPES = ["hub_to_hub", "plant_to_operation", "plant_to_leasing", "operation_to_megahub", "megahub_to_operation", "client_to_zenflo_hub"] as const;
 export const MOVEMENT_TYPE_LABEL: Record<MovementType, string> = {
   hub_to_hub: "Hub to Hub",
   plant_to_operation: "Plant to Operations",
   plant_to_leasing: "Plant to Leasing",
   operation_to_megahub: "Operations to Mega hub",
+  megahub_to_operation: "Mega hub to Operations",
   client_to_zenflo_hub: "Client hub to Zenflo hub",
   operation_to_plant: "Operations to Plant",
   leasing_to_plant: "Leasing to Plant",

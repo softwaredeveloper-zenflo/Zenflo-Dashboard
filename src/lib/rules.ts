@@ -46,6 +46,9 @@ export function checkMovement(input: {
       if (fromPlant) return "This vehicle is at the Plant. Use Plant to Operations instead.";
       if (fromHubType === "mega_hub") return "This vehicle is already at a Mega hub. Use Hub to Hub to move it to another hub.";
       return null;
+    case "megahub_to_operation":
+      if (fromHubType !== "mega_hub") return "Mega hub to Operations needs a vehicle that is currently at a Mega hub.";
+      return null;
     case "client_to_zenflo_hub":
       if (fromHubType !== "customer_parking") return "Client hub to Zenflo hub needs a vehicle that is currently at a client hub (customer's own parking).";
       return null;
@@ -69,6 +72,7 @@ const DESTINATIONS: Record<MovementType, HubType[]> = {
   plant_to_operation: ZENFLO_HUBS,
   plant_to_leasing: ["customer_parking"],
   operation_to_megahub: ["mega_hub"],
+  megahub_to_operation: ["hub"],
   client_to_zenflo_hub: ZENFLO_HUBS,
   operation_to_plant: ["plant"],
   leasing_to_plant: ["plant"],
@@ -78,6 +82,7 @@ const DESTINATION_RULE: Record<MovementType, string> = {
   plant_to_operation: "Plant to Operations must end at a Zenflo hub or Mega hub.",
   plant_to_leasing: "Plant to Leasing must end at a client hub (customer's own parking).",
   operation_to_megahub: "Operations to Mega hub must end at a hub marked as Mega hub in Settings.",
+  megahub_to_operation: "Mega hub to Operations must end at a Zenflo hub (not a Mega hub). To move between Mega hubs use Hub to Hub.",
   client_to_zenflo_hub: "Client hub to Zenflo hub must end at a Zenflo hub or Mega hub.",
   operation_to_plant: "Operations to Plant must end at the Plant.",
   leasing_to_plant: "Leasing to Plant must end at the Plant.",

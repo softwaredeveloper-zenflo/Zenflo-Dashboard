@@ -19,6 +19,7 @@ const HINT: Record<Type, string> = {
   plant_to_operation: "Every vehicle must be at the Plant; goes to a Zenflo hub or Mega hub.",
   plant_to_leasing: "Every vehicle must be at the Plant; goes to a client hub. Renting vehicles are skipped.",
   operation_to_megahub: "Vehicles in operations go to a Mega hub.",
+  megahub_to_operation: "Every vehicle must be at a Mega hub; goes back to a Zenflo hub for operations.",
   client_to_zenflo_hub: "Every vehicle must be at a client hub; comes back to a Zenflo hub or Mega hub.",
 };
 

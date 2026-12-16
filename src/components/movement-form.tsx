@@ -18,6 +18,7 @@ const TYPE_HINT: Record<(typeof REQUESTABLE_MOVEMENT_TYPES)[number], string> = {
   plant_to_operation: "Vehicle is at the Plant and goes to a Zenflo hub or Mega hub for operations.",
   plant_to_leasing: "Vehicle is at the Plant and goes to a leasing client's hub (customer's own parking).",
   operation_to_megahub: "Vehicle is in operations (hub or client site) and goes to a Mega hub.",
+  megahub_to_operation: "Vehicle is at a Mega hub and goes back to a Zenflo hub for operations.",
   client_to_zenflo_hub: "Vehicle is at a client hub (customer's own parking) and comes back to a Zenflo hub or Mega hub.",
 };
 

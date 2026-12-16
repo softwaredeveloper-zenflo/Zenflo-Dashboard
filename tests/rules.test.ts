@@ -61,6 +61,10 @@ describe("movement rules", () => {
     expect(checkMovement({ ...base, type: "operation_to_megahub", fromHubType: "customer_parking", toHubType: "mega_hub" })).toBeNull();
     expect(checkMovement({ ...base, type: "operation_to_megahub", fromHubType: "hub", toHubType: "hub" })).toMatch(/Mega hub/);
     expect(checkMovement({ ...base, type: "operation_to_megahub", fromHubType: "plant", toHubType: "mega_hub" })).toMatch(/Plant/);
+    expect(checkMovement({ ...base, type: "megahub_to_operation", fromHubType: "mega_hub", toHubType: "hub" })).toBeNull();
+    expect(checkMovement({ ...base, type: "megahub_to_operation", fromHubType: "hub", toHubType: "hub" })).toMatch(/currently at a Mega hub/);
+    expect(checkMovement({ ...base, type: "megahub_to_operation", fromHubType: "mega_hub", toHubType: "mega_hub" })).toMatch(/Zenflo hub/);
+    expect(checkMovement({ ...base, type: "megahub_to_operation", fromHubType: "mega_hub", toHubType: "plant" })).toMatch(/Zenflo hub/);
   });
   it("client hub to Zenflo hub starts at a client hub", () => {
     expect(checkMovement({ ...base, type: "client_to_zenflo_hub", fromHubType: "customer_parking", toHubType: "hub" })).toBeNull();
