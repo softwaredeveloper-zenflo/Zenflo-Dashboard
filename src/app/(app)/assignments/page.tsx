@@ -10,9 +10,6 @@ import { requirePage } from "@/lib/auth";
 import { CATEGORY_LABEL } from "@/lib/constants";
 import { can } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/utils";
-import { Suspense } from "react";
-import { AssignmentsShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 import { DownloadButton } from "@/components/download-button";
 
 export const dynamic = "force-dynamic";
@@ -178,9 +175,6 @@ export default async function AssignmentsPage() {
         )}
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <AssignmentsShowcase />
-      </Suspense>
     </div>
   );
 }

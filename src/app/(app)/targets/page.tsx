@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, ExternalLink, Target } from "lucide-react";
 import Link from "next/link";
 import { LiveRefresh } from "@/components/live-refresh";
-import { TargetsChart } from "@/components/targets-chart";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { requirePage } from "@/lib/auth";
@@ -96,7 +95,6 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
   const hist = data.history[i];
   const t = totals(block);
   const prevHist = data.history[i - 1] ?? null;
-  const trend = data.history.slice(Math.max(0, i - 29), i + 1);
 
   // The selected day's result is known once the next day's sheet exists.
   const achieved = hist.achieved;
@@ -425,16 +423,6 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
           </CardContent>
         </Card>
       ) : null}
-
-      {/* ---------- Trend ---------- */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Last {trend.length} days</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TargetsChart data={trend.map((h) => ({ day: h.day, target: h.target, achieved: h.achieved, targetRevenue: h.targetRevenue, actualRevenue: h.actualRevenue }))} />
-        </CardContent>
-      </Card>
     </div>
   );
 }

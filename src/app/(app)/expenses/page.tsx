@@ -12,9 +12,6 @@ import { requireExpensesPage } from "@/lib/auth";
 import { lastExpenseSheetSync } from "@/lib/expenses/sheet-sync";
 import { pick } from "@/lib/constants";
 import { first, pageNumber, type SearchParams } from "@/lib/utils";
-import { Suspense } from "react";
-import { ExpensesShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 import { DownloadButton } from "@/components/download-button";
 import { expenseFilters } from "@/lib/filters/expenses";
 import { can } from "@/lib/permissions";
@@ -381,9 +378,6 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
         <Pagination basePath="/expenses" params={f} page={page} pageSize={PAGE_SIZE} total={total} />
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <ExpensesShowcase />
-      </Suspense>
     </div>
   );
 }

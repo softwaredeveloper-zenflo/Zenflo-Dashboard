@@ -12,6 +12,8 @@ export async function vehicleStats() {
     .select({
       total: n(sql`count(*)`),
       deployed: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed')`),
+      renting: n(sql`count(*) filter (where ${vehicles.businessModel} = 'renting')`),
+      leasing: n(sql`count(*) filter (where ${vehicles.businessModel} = 'leasing')`),
       deployedRenting: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed' and ${vehicles.businessModel} = 'renting')`),
       deployedLeasing: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed' and ${vehicles.businessModel} = 'leasing')`),
       deployedUnmapped: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed' and ${vehicles.businessModel} is null)`),
@@ -89,6 +91,22 @@ export async function ticketStats(where?: SQL) {
     .from(serviceTickets)
     .where(where);
   return r;
+}
+
+// Vehicle count per category (2W / 3W) and variant (Box, Loader, ...),
+// biggest first, for the dashboard's Fleet overview.
+export async function vehiclesByVariant() {
+  return db
+    .select({
+      category: vehicles.category,
+      variant: sql<string | null>`nullif(trim(${vehicles.variant}), '')`,
+      total: n(sql`count(*)`),
+      fit: n(sql`count(*) filter (where ${vehicles.condition} = 'fit')`),
+      unfit: n(sql`count(*) filter (where ${vehicles.condition} = 'unfit')`),
+    })
+    .from(vehicles)
+    .groupBy(vehicles.category, sql`2`)
+    .orderBy(sql`3 desc`);
 }
 
 export async function vehiclesByCity(limit = 10) {

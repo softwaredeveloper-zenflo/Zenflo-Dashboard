@@ -25,8 +25,8 @@ export function Tile({
 }) {
   return (
     <Tilt className={cn("bento-tile group", `bento-${tone}`, className)}>
-      <div className="preserve-3d flex h-full flex-col p-5">
-        <div className="depth-1 mb-3 flex items-center gap-2.5">
+      <div className="preserve-3d flex h-full flex-col p-4">
+        <div className="depth-1 mb-2.5 flex items-center gap-2.5">
           <span className="bento-icon">
             <Icon className="h-4 w-4" aria-hidden />
           </span>

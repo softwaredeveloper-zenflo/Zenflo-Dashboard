@@ -11,9 +11,6 @@ import { getSetting } from "@/lib/audit";
 import { requireAdminPage } from "@/lib/auth";
 import { MODULES, SETTING_KEYS } from "@/lib/constants";
 import { first, formatDate, type SearchParams } from "@/lib/utils";
-import { Suspense } from "react";
-import { UsersShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 import { DownloadButton } from "@/components/download-button";
 
 export const dynamic = "force-dynamic";
@@ -150,9 +147,6 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
         </Table>
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <UsersShowcase />
-      </Suspense>
     </div>
   );
 }

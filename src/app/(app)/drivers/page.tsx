@@ -13,9 +13,6 @@ import { getCities, getHubs } from "@/lib/masters";
 import { can } from "@/lib/permissions";
 import { driverStats } from "@/lib/stats";
 import { pageNumber, type SearchParams } from "@/lib/utils";
-import { Suspense } from "react";
-import { DriversShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 
 export const dynamic = "force-dynamic";
 const PAGE_SIZE = 50;
@@ -112,9 +109,6 @@ export default async function DriversPage({ searchParams }: { searchParams: Sear
         <Pagination basePath="/drivers" params={f} page={page} pageSize={PAGE_SIZE} total={total} />
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <DriversShowcase />
-      </Suspense>
     </div>
   );
 }

@@ -1,14 +1,15 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, Gauge, IndianRupee, MapPin, Route, Target, Truck, UserRound, Wrench } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Gauge, IndianRupee, MapPin, Route, Target, Truck, UserRound, Wrench } from "lucide-react";
 import Link from "next/link";
-import { Sparkline } from "@/components/bento/spark";
+import { Fragment } from "react";
+import { BrandMark } from "@/components/brand-logo";
 import { Donut, Figure, LegendRow, Tile } from "@/components/bento/tile";
-import { CommandDeck } from "@/components/command-deck";
 import { requirePage } from "@/lib/auth";
+import { CATEGORY_LABEL } from "@/lib/constants";
 import { can } from "@/lib/permissions";
 import { dailyTrend, istDay } from "@/lib/reports/daily";
 import { totals as targetTotals } from "@/lib/targets/parse";
 import { tryGetTargets } from "@/lib/targets/source";
-import { attentionStats, driverStats, expenseStats, movementStats, ticketStats, vehicleStats, vehiclesByCity } from "@/lib/stats";
+import { attentionStats, driverStats, expenseStats, movementStats, ticketStats, vehicleStats, vehiclesByCity, vehiclesByVariant } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export default async function DashboardPage() {
   const seeTargets = can(user, "targets", "view");
   const today = istDay();
 
-  const [v, d, m, t, byCity, x, att, trend, targets] = await Promise.all([
+  const [v, d, m, t, byCity, x, att, trend, targets, byVariant] = await Promise.all([
     seeVehicles ? vehicleStats() : null,
     seeDrivers ? driverStats() : null,
     seeMovements ? movementStats() : null,
@@ -38,19 +39,12 @@ export default async function DashboardPage() {
     seeVehicles && seeTickets ? attentionStats() : null,
     seeTickets || seeMovements || seeExpenses ? dailyTrend(today, 14) : null,
     seeTargets ? tryGetTargets() : null,
+    seeVehicles ? vehiclesByVariant() : null,
   ]);
   const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
   const num = (n: number) => n.toLocaleString("en-IN");
-  const labels = (trend ?? []).map((r) => new Date(`${r.day}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }));
+  const pctOf = (a: number, b: number) => `${b ? Math.round((a / b) * 100) : 0}% of fleet`;
   const sum = (k: "ticketsRaised" | "ticketsResolved" | "movements" | "movementsDone" | "expenseAmount") => (trend ?? []).reduce((s, r) => s + r[k], 0);
-
-  // "Waiting on someone" chips for the Fleet Command panel.
-  const pulses = [
-    m ? { label: "Movements awaiting approval", value: num(m.pending), href: "/movements?status=pending_approval", tone: "amber" as const, icon: "move" as const } : null,
-    t ? { label: "Service tickets open", value: num(t.open + t.inProgress), href: "/tickets?status=open", tone: "red" as const, icon: "ticket" as const } : null,
-    x ? { label: "Expenses pending approval", value: `${num(x.pendingCount)} · ${rupees(x.pendingAmount)}`, href: "/expenses?status=pending", tone: "violet" as const, icon: "expense" as const } : null,
-    v ? { label: "Idle and unfit vehicles", value: num(v.idleUnfit), href: "/vehicles?deployment=idle&condition=unfit", tone: "sky" as const, icon: "idle" as const } : null,
-  ].filter((p) => p !== null);
 
   // Needs attention: only items that are non-zero, most urgent first.
   const attention = [
@@ -68,32 +62,91 @@ export default async function DashboardPage() {
   const cityMax = Math.max(1, ...(byCity ?? []).map((c) => c.total));
 
   return (
-    <div className="stagger space-y-6">
-      <div className="grid grid-flow-dense grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12">
+    <div className="stagger space-y-4">
+      <div className="grid grid-flow-dense grid-cols-1 gap-3 md:grid-cols-6 lg:grid-cols-12">
         {/* ---------------- Fleet hero ---------------- */}
         {v ? (
           <Tile title="Fleet overview" icon={Truck} tone="indigo" href="/vehicles" hrefLabel="All vehicles" className="md:col-span-6 lg:col-span-12">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+            {/* Four plain numbers: the whole fleet, then where it is. Deployed +
+                idle (ready) + under repair add up to the total. */}
+            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
               {[
-                { k: "Total vehicles", n: v.total, href: "/vehicles", tone: "text-slate-900", bar: "bg-slate-400" },
-                { k: "Fit", n: v.fit, href: "/vehicles?condition=fit", tone: "text-teal-700", bar: "bg-teal-500" },
-                { k: "Unfit", n: v.unfit, href: "/vehicles?condition=unfit", tone: "text-red-600", bar: "bg-red-500" },
-                { k: "Deployed", n: v.deployed, href: "/vehicles?deployment=deployed", tone: "text-indigo-700", bar: "bg-indigo-500" },
-                { k: "Idle · ready (fit)", n: v.idleFit, href: "/vehicles?deployment=idle&condition=fit", tone: "text-teal-700", bar: "bg-teal-500" },
-                { k: "Idle · repair (unfit)", n: v.idleUnfit, href: "/vehicles?deployment=idle&condition=unfit", tone: "text-red-600", bar: "bg-red-500" },
-                { k: "2-Wheeler", n: v.cat2w, href: "/vehicles?category=2w", tone: "text-slate-900", bar: "bg-sky-500" },
-                { k: "3-Wheeler", n: v.cat3w, href: "/vehicles?category=3w", tone: "text-slate-900", bar: "bg-violet-500" },
-              ].map((s) => (
-                <Link
-                  key={s.k}
-                  href={s.href}
-                  className="relative overflow-hidden rounded-xl border border-slate-200/70 bg-white/70 px-4 py-3.5 transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-elev-1"
-                >
-                  <span aria-hidden className={cn("absolute inset-x-0 bottom-0 h-1.5", s.bar)} />
-                  <span className={cn("block text-2xl font-semibold tabular-nums sm:text-3xl", s.tone)}>{num(s.n)}</span>
-                  <span className="mt-0.5 block truncate text-sm text-muted-foreground">{s.k}</span>
+                { k: "Total vehicles", n: v.total, sub: "All categories", href: "/vehicles", tone: "text-slate-900" },
+                { k: "On the road (deployed)", n: v.deployed, sub: pctOf(v.deployed, v.total), href: "/vehicles?deployment=deployed", tone: "text-indigo-700" },
+                { k: "Ready to deploy", n: v.idleFit, sub: `Idle and fit · ${pctOf(v.idleFit, v.total)}`, href: "/vehicles?deployment=idle&condition=fit", tone: "text-teal-700" },
+                { k: "Under repair", n: v.idleUnfit, sub: `Idle and unfit · ${pctOf(v.idleUnfit, v.total)}`, href: "/vehicles?deployment=idle&condition=unfit", tone: "text-red-600" },
+              ].map((s, i) => (
+                <Fragment key={s.k}>
+                {i === 2 ? (
+                  <div className="flex items-center rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2">
+                    <span className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-slate-200/70">
+                      {[
+                        { k: "Leasing", n: v.leasing, href: "/vehicles?model=leasing" },
+                        { k: "Renting", n: v.renting, href: "/vehicles?model=renting" },
+                      ].map((b) => (
+                        <Link key={b.k} href={b.href} className="min-w-0 px-3 first:pl-0 last:pr-0 hover:underline">
+                          <span className="block text-sm text-muted-foreground">{b.k}</span>
+                          <span className="block text-2xl font-semibold tabular-nums text-violet-700">{num(b.n)}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{pctOf(b.n, v.total)}</span>
+                        </Link>
+                      ))}
+                    </span>
+                  </div>
+                ) : null}
+                <Link href={s.href} className="flex items-center gap-2 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm text-muted-foreground">{s.k}</span>
+                    <span className={cn("block text-2xl font-semibold tabular-nums", s.tone)}>{num(s.n)}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{s.sub}</span>
+                  </span>
+                  <BrandMark className="h-5 self-start opacity-40" label="" />
                 </Link>
+                </Fragment>
               ))}
+            </div>
+            {/* Categories (3-Wheeler left, 2-Wheeler right): one row per variant
+                (Box, Loader, ...) with total, fit, unfit in four equal columns,
+                so the numbers spread across the card with no empty gap. */}
+            <div className="mt-3 grid items-start gap-3 md:grid-cols-2">
+              {(["3w", "2w"] as const).map((c) => {
+                const vs = (byVariant ?? []).filter((r) => r.category === c);
+                const sum = (k: "total" | "fit" | "unfit") => vs.reduce((acc, r) => acc + r[k], 0);
+                if (!sum("total")) return null;
+                const q = (extra: string) => `/vehicles?category=${c}${extra}`;
+                const row = "grid grid-cols-4 items-center px-3 py-1.5";
+                const n = (v: number, href: string, tone: string) => (
+                  <Link href={href} className={cn("text-center tabular-nums hover:underline", tone)}>
+                    {num(v)}
+                  </Link>
+                );
+                return (
+                  <div key={c} className="overflow-hidden rounded-xl border border-slate-200/70 bg-white/70 text-sm">
+                    <div className={cn(row, "border-b border-slate-200/70 text-xs font-medium text-muted-foreground")}>
+                      <span className="font-semibold text-slate-900">{CATEGORY_LABEL[c]}</span>
+                      <span className="text-center">Total</span>
+                      <span className="text-center">Fit</span>
+                      <span className="text-center">Unfit</span>
+                    </div>
+                    {vs.map((r) => {
+                      const vq = `&variant=${encodeURIComponent(r.variant ?? "none")}`;
+                      return (
+                        <div key={r.variant ?? "none"} className={cn(row, "border-b border-slate-100")}>
+                          <span className="truncate text-slate-700">{r.variant ?? "Variant not given"}</span>
+                          {n(r.total, q(vq), "font-medium text-slate-900")}
+                          {n(r.fit, q(`${vq}&condition=fit`), "text-teal-700")}
+                          {n(r.unfit, q(`${vq}&condition=unfit`), "text-red-600")}
+                        </div>
+                      );
+                    })}
+                    <div className={cn(row, "bg-slate-50 font-semibold")}>
+                      <span className="text-slate-900">Total</span>
+                      {n(sum("total"), q(""), "text-slate-900")}
+                      {n(sum("fit"), q("&condition=fit"), "text-teal-700")}
+                      {n(sum("unfit"), q("&condition=unfit"), "text-red-600")}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </Tile>
         ) : null}
@@ -184,105 +237,52 @@ export default async function DashboardPage() {
         {/* ---------------- Tickets ---------------- */}
         {t ? (
           <Tile title="Service tickets" icon={Wrench} tone="red" href="/tickets" className="md:col-span-6 lg:col-span-7">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Figure value={num(t.issued)} label="Issued" href="/tickets" />
-              <Figure value={num(t.open)} label="Open / pending" href="/tickets?status=open" tone="text-amber-600" />
-              <Figure value={num(t.inProgress)} label="In progress" href="/tickets?status=in_progress" tone="text-sky-700" />
-              <Figure value={num(t.resolved)} label={`Resolved · ${t.issued ? Math.round((t.resolved / t.issued) * 100) : 0}%`} href="/tickets?status=resolved" tone="text-teal-700" />
-            </div>
-            {trend ? (
-              <div className="mt-5">
-                <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>Last 14 days</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: C.indigo }} />
-                    Raised {num(sum("ticketsRaised"))}
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: C.teal }} />
-                    Resolved {num(sum("ticketsResolved"))}
-                  </span>
-                </div>
-                <Sparkline
-                  labels={labels}
-                  series={[
-                    { name: "Raised", color: C.indigo, values: trend.map((r) => r.ticketsRaised) },
-                    { name: "Resolved", color: C.teal, values: trend.map((r) => r.ticketsResolved) },
-                  ]}
-                />
-              </div>
-            ) : null}
+            <StatBoxes
+              cols="grid-cols-3"
+              items={[
+                { k: "Issued", n: num(t.issued), href: "/tickets" },
+                { k: "Open", n: num(t.open + t.inProgress), href: "/tickets?status=open", tone: "text-amber-600" },
+                { k: "Resolved", n: num(t.resolved), sub: `${t.issued ? Math.round((t.resolved / t.issued) * 100) : 0}% of issued`, href: "/tickets?status=resolved", tone: "text-teal-700" },
+              ]}
+            />
+            {trend ? <p className="mt-2.5 text-xs text-muted-foreground">Last 14 days: {num(sum("ticketsRaised"))} raised · {num(sum("ticketsResolved"))} resolved</p> : null}
           </Tile>
         ) : null}
 
-        {/* ---------------- Movements pipeline ---------------- */}
+        {/* ---------------- Movements ---------------- */}
         {m ? (
           <Tile title="Vehicle movement" icon={Route} tone="sky" href="/movements" className="md:col-span-6 lg:col-span-5">
-            <ol className="relative flex items-start justify-between gap-2">
-              <span aria-hidden className="absolute left-[12%] right-[12%] top-5 h-0.5 bg-gradient-to-r from-amber-300 via-indigo-300 to-sky-400" />
-              {[
-                { k: "Awaiting approval", n: m.pending, href: "/movements?status=pending_approval", ring: "ring-amber-400 text-amber-700" },
-                { k: "Approved", n: m.approved, href: "/movements?status=approved", ring: "ring-indigo-400 text-indigo-700" },
-                { k: "In transit", n: m.inTransit, href: "/movements?status=in_transit", ring: "ring-sky-400 text-sky-700" },
-              ].map((s) => (
-                <li key={s.k} className="relative z-10 flex flex-1 flex-col items-center text-center">
-                  <Link href={s.href} className={cn("flex h-10 min-w-10 items-center justify-center rounded-full bg-white px-2 text-sm font-semibold tabular-nums shadow-elev-1 ring-2 transition hover:scale-110", s.ring)}>
-                    {num(s.n)}
-                  </Link>
-                  <span className="mt-1.5 text-xs text-muted-foreground">{s.k}</span>
-                </li>
-              ))}
-            </ol>
-            {trend ? (
-              <div className="mt-4">
-                <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>Last 14 days</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: C.indigo }} />
-                    Requested {num(sum("movements"))}
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: C.teal }} />
-                    Arrived {num(sum("movementsDone"))}
-                  </span>
-                </div>
-                <Sparkline
-                  height={56}
-                  labels={labels}
-                  series={[
-                    { name: "Requested", color: C.indigo, values: trend.map((r) => r.movements) },
-                    { name: "Arrived", color: C.teal, values: trend.map((r) => r.movementsDone) },
-                  ]}
-                />
-              </div>
-            ) : null}
+            <StatBoxes
+              cols="grid-cols-3"
+              items={[
+                { k: "Awaiting approval", n: num(m.pending), href: "/movements?status=pending_approval", tone: "text-amber-600" },
+                { k: "Approved", n: num(m.approved), href: "/movements?status=approved", tone: "text-indigo-700" },
+                { k: "In transit", n: num(m.inTransit), href: "/movements?status=in_transit", tone: "text-sky-700" },
+              ]}
+            />
+            {trend ? <p className="mt-2.5 text-xs text-muted-foreground">Last 14 days: {num(sum("movements"))} requested · {num(sum("movementsDone"))} arrived</p> : null}
           </Tile>
         ) : null}
 
         {/* ---------------- Expenses ---------------- */}
         {x ? (
-          <Tile title="Expenses" icon={IndianRupee} tone="violet" href="/expenses" className="md:col-span-6 lg:col-span-7">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Figure value={rupees(x.monthAmount)} label={`Spent this month · ${num(x.monthCount)}`} href="/expenses" />
-              <Figure value={rupees(x.approvedMonth)} label="Approved this month" href="/expenses?status=approved" tone="text-teal-700" />
-              <Figure value={rupees(x.pendingAmount)} label={`Pending · ${num(x.pendingCount)} waiting`} href="/expenses?status=pending" tone="text-amber-600" />
-              <Figure value={rupees(x.total)} label="All expenses to date" href="/expenses" />
-            </div>
-            {trend ? (
-              <div className="mt-5">
-                <div className="mb-1 flex items-center gap-4 text-xs text-muted-foreground">
-                  <span>Submitted per day, last 14 days</span>
-                  <span className="ml-auto font-medium text-slate-700">{rupees(sum("expenseAmount"))}</span>
-                </div>
-                <Sparkline money labels={labels} series={[{ name: "Submitted", color: C.indigo, values: trend.map((r) => r.expenseAmount) }]} />
-              </div>
-            ) : null}
+          <Tile title="Expenses" icon={IndianRupee} tone="violet" href="/expenses" className="md:col-span-6 lg:col-span-5">
+            <StatBoxes
+              cols="grid-cols-2"
+              items={[
+                { k: "This month", n: rupees(x.monthAmount), sub: `${num(x.monthCount)} expenses`, href: "/expenses" },
+                { k: "Approved this month", n: rupees(x.approvedMonth), href: "/expenses?status=approved", tone: "text-teal-700" },
+                { k: "Pending", n: rupees(x.pendingAmount), sub: `${num(x.pendingCount)} waiting`, href: "/expenses?status=pending", tone: "text-amber-600" },
+                { k: "All to date", n: rupees(x.total), href: "/expenses" },
+              ]}
+            />
+            {trend ? <p className="mt-2.5 text-xs text-muted-foreground">Last 14 days: {rupees(sum("expenseAmount"))} submitted</p> : null}
           </Tile>
         ) : null}
 
         {/* ---------------- Cities ---------------- */}
         {byCity && byCity.length ? (
-          <Tile title="Vehicles by city" icon={MapPin} tone="teal" href="/vehicles" className="md:col-span-6 lg:col-span-5">
+          <Tile title="Vehicles by city" icon={MapPin} tone="teal" href="/vehicles" className="md:col-span-6 lg:col-span-7">
             <div className="mb-2 flex gap-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-sm" style={{ background: C.indigo }} />
@@ -318,18 +318,19 @@ export default async function DashboardPage() {
         {attention.length || v || m || t || x ? (
           <Tile title="Needs attention" icon={AlertTriangle} tone="amber" className="md:col-span-6 lg:col-span-12">
             {attention.length ? (
-              <ul className="-mx-1 grid gap-x-6 gap-y-0.5 md:grid-cols-2">
+              <div className="flex flex-wrap justify-center gap-2.5" /* centred wrap: a short last row sits in the middle */>
                 {attention.map((a) => (
-                  <li key={a.text}>
-                    <Link href={a.href} className="group/item flex items-center gap-3 rounded-xl px-2.5 py-2 transition hover:bg-white hover:shadow-elev-1">
+                  <Link key={a.text} href={a.href} className="min-w-0 basis-[calc(50%-0.3125rem)] sm:basis-[calc(25%-0.46875rem)] rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+                    <span className="flex items-center gap-2">
                       <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[a.tone])} />
-                      <span className="min-w-[3.25rem] text-right text-lg font-semibold tabular-nums text-slate-900">{a.n}</span>
-                      <span className="truncate text-sm text-slate-600">{a.text}</span>
-                      <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-slate-300 transition group-hover/item:translate-x-0.5 group-hover/item:text-slate-600" aria-hidden />
-                    </Link>
-                  </li>
+                      <span className="text-2xl font-semibold tabular-nums text-slate-900">{a.n}</span>
+                    </span>
+                    <span className="block truncate text-sm text-muted-foreground" title={a.text}>
+                      {a.text}
+                    </span>
+                  </Link>
                 ))}
-              </ul>
+              </div>
             ) : (
               <div className="flex items-center gap-3 py-1">
                 <CheckCircle2 className="h-6 w-6 text-teal-600" aria-hidden />
@@ -341,18 +342,26 @@ export default async function DashboardPage() {
         ) : null}
       </div>
 
-      <CommandDeck
-        name={user.fullName}
-        deployedPct={v && v.total ? (v.deployed / v.total) * 100 : null}
-        deployed={v?.deployed ?? 0}
-        total={v?.total ?? 0}
-        pulses={pulses}
-        cities={byCity}
-      />
 
       {!v && !d && !m && !t && !x && !targets ? (
         <p className="text-sm text-muted-foreground">Your account has dashboard access but no module permissions yet. Ask an Admin to grant them.</p>
       ) : null}
+    </div>
+  );
+}
+
+// A row of small count boxes (label, number, optional short line), the same
+// style as Fleet overview. Each box opens the matching list.
+function StatBoxes({ items, cols }: { items: { k: string; n: string; sub?: string; href: string; tone?: string }[]; cols: string }) {
+  return (
+    <div className={cn("grid gap-2.5", cols)}>
+      {items.map((s) => (
+        <Link key={s.k} href={s.href} className="min-w-0 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+          <span className="block truncate text-sm text-muted-foreground">{s.k}</span>
+          <span className={cn("block truncate text-2xl font-semibold tabular-nums", s.tone ?? "text-slate-900")}>{s.n}</span>
+          {s.sub ? <span className="block truncate text-xs text-muted-foreground">{s.sub}</span> : null}
+        </Link>
+      ))}
     </div>
   );
 }

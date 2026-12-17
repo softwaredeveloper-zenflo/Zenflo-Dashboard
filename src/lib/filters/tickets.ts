@@ -1,4 +1,4 @@
-import { and, eq, gte, ilike, isNull, lt, or, type SQL } from "drizzle-orm";
+import { and, eq, gte, ilike, isNull, lt, or, type SQL, inArray } from "drizzle-orm";
 import { serviceTickets, vehicles } from "@/db/schema";
 import { CATEGORIES, TICKET_STATUSES, pick } from "@/lib/constants";
 import { first } from "@/lib/utils";
@@ -60,7 +60,11 @@ export function ticketFilters(sp: Params) {
   const byResolved = DATE.test(f.rfrom) || DATE.test(f.rto);
 
   const conds = status
-    ? [eq(serviceTickets.status, status), ...others]
+    ? [
+        // "Open" covers in-progress tickets too (the screens show one Open count).
+        status === "open" ? inArray(serviceTickets.status, ["open", "in_progress"]) : eq(serviceTickets.status, status),
+        ...others,
+      ]
     : others;
   return {
     f,

@@ -9,9 +9,6 @@ import { movementRows } from "@/lib/movement-queries";
 import { batchNo, formatDate, formatDateTime, movementNo } from "@/lib/utils";
 import { MOVEMENT_TYPE_LABEL } from "@/lib/constants";
 import Link from "next/link";
-import { Suspense } from "react";
-import { MovementsShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 
 export const dynamic = "force-dynamic";
 
@@ -141,9 +138,6 @@ export default async function ApprovalsPage() {
         )}
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <MovementsShowcase />
-      </Suspense>
     </div>
   );
 }

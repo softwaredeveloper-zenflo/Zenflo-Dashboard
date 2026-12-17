@@ -3,11 +3,9 @@ import { ArrowRight, Building2, Handshake, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { VehiclesShowcase } from "@/components/showcases";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { VehicleClassification, VehicleClassificationSkeleton } from "@/components/vehicle-classification";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 import { db } from "@/db";
 import { vehicles } from "@/db/schema";
 import { requirePage } from "@/lib/auth";
@@ -16,7 +14,7 @@ import type { SearchParams } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-type ClientRow = { client: string | null; total: number; deployed: number; idle: number; fit: number; unfit: number };
+type ClientRow = { client: string | null; cats: string[] | null; total: number; deployed: number; idle: number; fit: number; unfit: number };
 
 // Vehicle summary: type / variant counts and vehicles per client (Leasing and
 // Renting). The full vehicle list with every detail is on /vehicles/list.
@@ -36,6 +34,8 @@ export default async function VehiclesSummaryPage({ searchParams }: { searchPara
     .select({
       model: vehicles.businessModel,
       client: sql<string | null>`nullif(trim(${vehicles.client}), '')`,
+      // Vehicle types this client has (2w / 3w), shown in brackets.
+      cats: sql<string[] | null>`array_remove(array_agg(distinct ${vehicles.category}::text), null)`,
       total: sql<number>`count(*)`.mapWith(Number),
       deployed: sql<number>`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed')`.mapWith(Number),
       idle: sql<number>`count(*) filter (where ${vehicles.deploymentStatus} = 'idle')`.mapWith(Number),
@@ -46,8 +46,10 @@ export default async function VehiclesSummaryPage({ searchParams }: { searchPara
     .groupBy(vehicles.businessModel, sql`2`)
     .orderBy(sql`3 desc`);
 
-  const leasing = rows.filter((r) => r.model === "leasing");
-  const renting = rows.filter((r) => r.model === "renting");
+  // Rows without a client go last, just above the total.
+  const byModel = (m: string) => rows.filter((r) => r.model === m).sort((a, b) => (a.client === null ? 1 : 0) - (b.client === null ? 1 : 0));
+  const leasing = byModel("leasing");
+  const renting = byModel("renting");
   const noModel = rows.filter((r) => r.model === null).reduce((s, r) => s + r.total, 0);
   const listLink = (o: { category: string; variant: string; condition?: string }) => {
     const p = new URLSearchParams();
@@ -93,9 +95,6 @@ export default async function VehiclesSummaryPage({ searchParams }: { searchPara
         </p>
       ) : null}
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <VehiclesShowcase />
-      </Suspense>
     </div>
   );
 }
@@ -103,7 +102,7 @@ export default async function VehiclesSummaryPage({ searchParams }: { searchPara
 // One business model: a row per client with its vehicle count. Each number
 // opens the full list filtered to that client.
 function ClientTable({ title, model, icon: Icon, rows }: { title: string; model: string; icon: typeof Building2; rows: ClientRow[] }) {
-  const sum = (k: keyof Omit<ClientRow, "client">) => rows.reduce((s, r) => s + r[k], 0);
+  const sum = (k: "total" | "deployed" | "idle" | "fit" | "unfit") => rows.reduce((s, r) => s + r[k], 0);
   const href = (client: string | null, extra: Record<string, string> = {}) =>
     `/vehicles/list?${new URLSearchParams({ model, client: client ?? "none", ...extra }).toString()}`;
   const n = (v: number, to: string, tone = "text-slate-900") =>
@@ -140,7 +139,10 @@ function ClientTable({ title, model, icon: Icon, rows }: { title: string; model:
           <tbody>
             {rows.map((r) => (
               <tr key={r.client ?? "none"} className="hover:bg-muted/40">
-                <Td className="font-medium">{r.client ?? <span className="font-normal text-muted-foreground">Client not given</span>}</Td>
+                <Td className="font-medium">
+                  {r.client ?? <span className="font-normal text-muted-foreground">No client</span>}
+                  {r.cats?.length ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">({r.cats.sort().map((c) => c.toUpperCase()).join(" / ")})</span> : null}
+                </Td>
                 <Td className="text-right font-semibold">{n(r.total, href(r.client))}</Td>
                 <Td className="text-right">{n(r.deployed, href(r.client, { deployment: "deployed" }), "text-teal-700")}</Td>
                 <Td className="text-right">{n(r.idle, href(r.client, { deployment: "idle" }), "text-amber-700")}</Td>

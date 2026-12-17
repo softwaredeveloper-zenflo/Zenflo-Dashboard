@@ -29,6 +29,10 @@ export type NormalizedTicket = {
 
 const EMPTY = new Set(["", "-", "#REF!", "#VALUE!", "#N/A"]);
 
+// Hub names misspelt in the form, mapped to the correct spelling (lower-case key).
+const HUB_SPELLING: Record<string, string> = { gaziabaad: "Ghaziabad", gaziabad: "Ghaziabad", ghaziabaad: "Ghaziabad" };
+const hubName = (v: string | null) => (v ? (HUB_SPELLING[v.trim().toLowerCase()] ?? v) : v);
+
 function text(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   const s = String(value).trim();
@@ -90,7 +94,7 @@ export function normalizeTicket(row: RawTicketRow): { ticket: NormalizedTicket }
       submitterEmail: email || null,
       tlName: text(get(row, "TL Name")),
       cityText: text(get(row, "City")),
-      hubText: text(get(row, "Hub Name")),
+      hubText: hubName(text(get(row, "Hub Name"))),
       raiseDate: raise ? localStamp(raise).slice(0, 10) : null,
       vehicleRunningStatus: text(get(row, "Vehicles Status")),
       issueTypes: text(get(row, "Vehicle Unfit Issue")),

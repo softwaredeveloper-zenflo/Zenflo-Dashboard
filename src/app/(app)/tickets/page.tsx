@@ -1,203 +1,205 @@
-import { asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { ArrowRight, MapPin, Warehouse } from "lucide-react";
 import Link from "next/link";
-import { FilterBar, FilterSelect, Pagination, SearchInput } from "@/components/list-tools";
-import { syncTicketSheetNow } from "@/actions/tickets";
-import { SheetSync } from "@/components/sheet-sync";
-import { StatCard } from "@/components/stat-card";
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui/card";
-import { db } from "@/db";
-import { serviceTickets, vehicles } from "@/db/schema";
-import { requirePage } from "@/lib/auth";
-import { lastTicketSheetSync } from "@/lib/tickets/sheet-sync";
-import { CATEGORIES, CATEGORY_LABEL, TICKET_STATUSES, TICKET_STATUS_LABEL } from "@/lib/constants";
-import { formatDate, formatDateTime, pageNumber, type SearchParams } from "@/lib/utils";
-import { Suspense } from "react";
-import { TicketsShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
+import { redirect } from "next/navigation";
 import { DownloadButton } from "@/components/download-button";
-import { ticketFilters } from "@/lib/filters/tickets";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/card";
+import { BrandMark } from "@/components/brand-logo";
+import { db } from "@/db";
+import { serviceTickets } from "@/db/schema";
+import { requirePage } from "@/lib/auth";
 import { can } from "@/lib/permissions";
+import { cn, type SearchParams } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-const PAGE_SIZE = 50;
 
-// "same day" / "after 4 days", by India calendar day.
-const istDate = (d: Date) => new Date(d.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
-function daysOpen(raised: Date, resolved: Date): string {
-  const days = Math.max(0, Math.round((Date.parse(istDate(resolved)) - Date.parse(istDate(raised))) / 86400000));
-  return days === 0 ? "same day" : `after ${days} day${days === 1 ? "" : "s"}`;
-}
-
-export default async function TicketsPage({ searchParams }: { searchParams: SearchParams }) {
+// Service ticket summary: status counts and a row per city. The full ticket
+// list with every detail is on /tickets/list.
+export default async function TicketsSummaryPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requirePage("tickets");
   const sp = await searchParams;
-  const { f, where, statsWhere, filtered, byResolved } = ticketFilters(sp);
-  const page = pageNumber(sp.page);
 
-  const joined = () => db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(serviceTickets).leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId));
+  // Older links (dashboard, reports, emails) open /tickets with filters: those
+  // are list views, so send them to the full list with the same filters.
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) {
+    for (const one of Array.isArray(v) ? v : [v]) if (one) q.append(k, one);
+  }
+  if (q.size) redirect(`/tickets/list?${q.toString()}`);
 
-  const [[{ total }], rows, cityRows, hubRows, stats, lastSync] = await Promise.all([
-    joined().where(where),
-    db
-      .select({ t: serviceTickets, category: vehicles.category })
-      .from(serviceTickets)
-      .leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId))
-      .where(where)
-      .orderBy(...(byResolved ? [desc(serviceTickets.resolvedAt)] : []), desc(serviceTickets.submittedAt))
-      .limit(PAGE_SIZE)
-      .offset((page - 1) * PAGE_SIZE),
-    db.selectDistinct({ v: serviceTickets.cityText }).from(serviceTickets).where(isNotNull(serviceTickets.cityText)).orderBy(asc(serviceTickets.cityText)),
-    db.selectDistinct({ v: serviceTickets.hubText }).from(serviceTickets).where(isNotNull(serviceTickets.hubText)).orderBy(asc(serviceTickets.hubText)),
-    // Cards follow the filters, except the status filter itself (so all four stay comparable).
-    (async () => {
-      const [r] = await db
-        .select({
-          issued: sql<number>`count(*)`.mapWith(Number),
-          resolved: sql<number>`count(*) filter (where ${serviceTickets.status} = 'resolved')`.mapWith(Number),
-          open: sql<number>`count(*) filter (where ${serviceTickets.status} = 'open')`.mapWith(Number),
-          inProgress: sql<number>`count(*) filter (where ${serviceTickets.status} = 'in_progress')`.mapWith(Number),
-        })
-        .from(serviceTickets)
-        .leftJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId))
-        .where(statsWhere);
-      return r;
-    })(),
-    lastTicketSheetSync(),
-  ]);
-  const sheetId = process.env.TICKETS_SHEET_ID?.trim();
-  const sheetUrl = sheetId ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit` : null;
-
-  const qs = (extra: Record<string, string>) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...f, ...extra })) if (v) p.set(k, v);
-    const s = p.toString();
-    return s ? `/tickets?${s}` : "/tickets";
+  const n = (s: ReturnType<typeof sql>) => sql<number>`${s}`.mapWith(Number);
+  const counts = {
+    raised: n(sql`count(*)`),
+    open: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved')`),
+    resolved: n(sql`count(*) filter (where ${serviceTickets.status} = 'resolved')`),
+    stale: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved' and ${serviceTickets.submittedAt} < now() - interval '7 days')`),
+    month: n(sql`count(*) filter (where ${serviceTickets.submittedAt} >= date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')`),
   };
 
+  const [[all], cities, hubs] = await Promise.all([
+    db.select(counts).from(serviceTickets),
+    db
+      .select({ name: sql<string | null>`nullif(trim(${serviceTickets.cityText}), '')`, ...counts })
+      .from(serviceTickets)
+      .groupBy(sql`1`)
+      .orderBy(sql`2 desc`),
+    db
+      .select({ name: sql<string | null>`nullif(trim(${serviceTickets.hubText}), '')`, city: sql<string | null>`max(nullif(trim(${serviceTickets.cityText}), ''))`, ...counts })
+      .from(serviceTickets)
+      .groupBy(sql`1`)
+      .orderBy(sql`3 desc`),
+  ]);
+  const num = (v: number) => v.toLocaleString("en-IN");
+  const pct = all.raised ? Math.round((all.resolved / all.raised) * 100) : 0;
+  const list = (p: Record<string, string>) => `/tickets/list?${new URLSearchParams(p).toString()}`;
+
+  const boxes = [
+    { k: "Raised", n: all.raised, sub: `${num(all.month)} this month`, href: "/tickets/list", tone: "text-slate-900" },
+    { k: "Open", n: all.open, sub: "Not resolved yet", href: list({ status: "open" }), tone: "text-amber-600" },
+    { k: "Open over 7 days", n: all.stale, sub: "Need follow-up", href: list({ status: "open" }), tone: "text-red-600" },
+    { k: "Resolved", n: all.resolved, sub: "Fixed and closed", href: list({ status: "resolved" }), tone: "text-teal-700" },
+  ];
+
   return (
-    <div className="space-y-5">
-      <PageHeader title="Service Tickets" description="Tickets come from the Service Request Form-Zenflo Google Form. A ticket never changes a vehicle's condition, deployment status or assignment.">
-        {can(user, "tickets", "export") ? <DownloadButton href="/tickets/export" params={f} /> : null}
+    <div className="space-y-3">
+      <PageHeader title="Service Tickets" description="Summary of service tickets from the Service Request Form. Open the full list for every ticket's details.">
+        {can(user, "tickets", "export") ? <DownloadButton href="/tickets/export" params={{}} /> : null}
         {user.role === "admin" ? (
           <Link href="/tickets/sync" className={buttonVariants({ variant: "outline" })}>
             Sync log
           </Link>
         ) : null}
+        <Link href="/tickets/list" className={buttonVariants()}>
+          All tickets <ArrowRight className="h-4 w-4" />
+        </Link>
       </PageHeader>
 
-      <Card className="mb-5">
-        <CardHeader className="pb-2">
-          <CardTitle>Google Form responses</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            New responses to the Service Request Form become tickets automatically every 15 minutes, and the service manager is emailed for each one.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <SheetSync last={lastSync} sheetUrl={sheetUrl} action={syncTicketSheetNow} noun="ticket" issueHint="open Sync log to fix and retry them" />
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <StatCard title="Service Tickets Raised" total={stats.issued} href={qs({ status: "" })} accent="border-t-slate-700" />
-        <StatCard title="Service Tickets Resolved" total={stats.resolved} href={qs({ status: "resolved" })} accent="border-t-emerald-600" />
-        <StatCard
-          title="Resolved / Raised"
-          total={stats.issued > 0 ? stats.resolved / stats.issued : 0}
-          display={`${stats.issued > 0 ? Math.round((stats.resolved / stats.issued) * 100) : 0}%`}
-          note={`${stats.resolved.toLocaleString("en-IN")} of ${stats.issued.toLocaleString("en-IN")} tickets resolved`}
-          accent="border-t-violet-600"
-        />
-        <StatCard title="Open / Pending" total={stats.open} href={qs({ status: "open" })} accent="border-t-amber-500" />
-        <StatCard title="In Progress" total={stats.inProgress} href={qs({ status: "in_progress" })} accent="border-t-sky-500" />
+      {/* Left: rental summary, then the city table. Right: hub table. */}
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <div className="space-y-3">
+          {/* Rental service summary: four counts and the resolution rate. */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BrandMark className="h-5" label="" /> Rental · Zenflo
+                <span className="ml-auto text-xs font-normal text-muted-foreground">Service tickets for the rental fleet</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2.5 pt-0">
+              <div className="grid grid-cols-2 gap-2.5">
+                {boxes.map((b) => (
+                  <Link key={b.k} href={b.href} className="rounded-xl border border-slate-200/70 bg-white/70 px-4 py-2.5 transition hover:border-indigo-200 hover:shadow-elev-1">
+                    <span className="block text-sm text-muted-foreground">{b.k}</span>
+                    <span className={cn("block text-3xl font-semibold tabular-nums", b.tone)}>{num(b.n)}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{b.sub}</span>
+                  </Link>
+                ))}
+              </div>
+              <div className="rounded-xl border border-slate-200/70 bg-white/70 px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm text-muted-foreground">Resolution rate</span>
+                  <span className="text-3xl font-semibold tabular-nums" style={{ color: pct >= 90 ? "#0f766e" : pct >= 75 ? "#d97706" : "#dc2626" }}>
+                    {pct}%
+                  </span>
+                </div>
+                <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-full bg-teal-500" style={{ width: `${pct}%` }} />
+                  <div className="h-full bg-amber-400" style={{ width: `${all.raised ? ((all.open - all.stale) / all.raised) * 100 : 0}%` }} />
+                  <div className="h-full bg-red-500" style={{ width: `${all.raised ? (all.stale / all.raised) * 100 : 0}%` }} />
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                  <span>
+                    <span className="mr-1 inline-block h-2 w-2 rounded-full bg-teal-500" />
+                    Resolved {pct}%
+                  </span>
+                  <span>
+                    <span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />
+                    Open under 7 days {all.raised ? Math.round(((all.open - all.stale) / all.raised) * 100) : 0}%
+                  </span>
+                  <span>
+                    <span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />
+                    Open over 7 days {all.raised ? Math.round((all.stale / all.raised) * 100) : 0}%
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Breakdown title="By city" icon={MapPin} label="City" rows={cities} total={all} link={(name, extra) => list({ city: name, ...extra })} />
+        </div>
+        <Breakdown title="By hub" icon={Warehouse} label="Hub" rows={hubs} total={all} link={(name, extra) => list({ hub: name, ...extra })} />
       </div>
-
-      <Card>
-        <FilterBar basePath="/tickets">
-          <SearchInput value={f.q} placeholder="Vehicle no., chassis or ticket ID" />
-          <FilterSelect name="status" label="Ticket status" value={f.status} options={TICKET_STATUSES.map((s) => ({ value: s, label: TICKET_STATUS_LABEL[s] }))} />
-          <FilterSelect name="city" label="City" value={f.city} options={cityRows.map((c) => ({ value: c.v!, label: c.v! }))} />
-          <FilterSelect name="hub" label="Hub" value={f.hub} options={hubRows.map((h) => ({ value: h.v!, label: h.v! }))} />
-          <FilterSelect name="category" label="Vehicle category" value={f.category} options={[...CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABEL[c] })), { value: "unlinked", label: "Vehicle not in master" }]} />
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Raised from
-            <input type="date" name="from" defaultValue={f.from} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Raised to
-            <input type="date" name="to" defaultValue={f.to} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" title="Tickets fixed in this period, whenever they were raised">
-            Resolved from
-            <input type="date" name="rfrom" defaultValue={f.rfrom} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Resolved to
-            <input type="date" name="rto" defaultValue={f.rto} className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
-          </label>
-        </FilterBar>
-        {rows.length === 0 ? (
-          <EmptyState title={filtered ? "No tickets match these filters" : "No tickets yet"} hint={filtered ? "Clear the filters to see all tickets." : "Run `npm run seed:tickets` to load the existing responses."} />
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Ticket ID</Th>
-                <Th>Raised</Th>
-                <Th>Vehicle</Th>
-                <Th>Category</Th>
-                <Th>City</Th>
-                <Th>Hub</Th>
-                <Th>Issue</Th>
-                <Th>Technician</Th>
-                <Th>Resolved</Th>
-                <Th>Status</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ t, category: cat }) => (
-                <tr key={t.id} className="hover:bg-muted/40">
-                  <Td className="whitespace-nowrap">
-                    <Link href={`/tickets/${t.id}`} className="font-medium text-primary hover:underline">
-                      {t.ticketNo}
-                    </Link>
-                  </Td>
-                  <Td className="whitespace-nowrap">{formatDateTime(t.submittedAt)}</Td>
-                  <Td>
-                    {t.registrationText ?? "-"}
-                    <span className="block font-mono text-xs text-muted-foreground">{t.chassisText ?? ""}</span>
-                  </Td>
-                  <Td>{cat ? CATEGORY_LABEL[cat] : t.vehicleId ? "-" : <span className="text-xs text-muted-foreground">Not in master</span>}</Td>
-                  <Td>{t.cityText ?? "-"}</Td>
-                  <Td>{t.hubText ?? "-"}</Td>
-                  <Td className="max-w-xs">
-                    <span className="line-clamp-2">{t.issueTypes ?? t.issueDescription ?? "-"}</span>
-                  </Td>
-                  <Td>{t.technicianName ?? "-"}</Td>
-                  <Td className="whitespace-nowrap">
-                    {t.resolvedAt ? (
-                      <>
-                        {formatDate(t.resolvedAt)}
-                        <span className="block text-xs text-muted-foreground">{daysOpen(t.submittedAt, t.resolvedAt)}</span>
-                      </>
-                    ) : (
-                      "-"
-                    )}
-                  </Td>
-                  <Td>
-                    <StatusBadge value={t.status} label={TICKET_STATUS_LABEL[t.status]} />
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        <Pagination basePath="/tickets" params={f} page={page} pageSize={PAGE_SIZE} total={total} />
-      </Card>
-
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <TicketsShowcase />
-      </Suspense>
     </div>
+  );
+}
+
+type Row = { name: string | null; city?: string | null; raised: number; open: number; resolved: number; stale: number; month: number };
+
+// One compact table: a row per city (or hub) with raised, open, resolved and
+// open-over-7-days, in fixed equal number columns. Rows without a name go last.
+function Breakdown({ title, icon: Icon, label, rows, total, link }: { title: string; icon: typeof MapPin; label: string; rows: Row[]; total: Omit<Row, "name">; link: (name: string, extra?: Record<string, string>) => string }) {
+  const num = (v: number) => v.toLocaleString("en-IN");
+  const sorted = [...rows].sort((a, b) => (a.name === null ? 1 : 0) - (b.name === null ? 1 : 0));
+  const cell = (v: number, href: string | null, tone: string) => (
+    <Td className="py-2 text-right tabular-nums">
+      {v && href ? (
+        <Link href={href} className={cn("hover:underline", tone)}>
+          {num(v)}
+        </Link>
+      ) : (
+        <span className={v ? tone : "text-muted-foreground"}>{num(v)}</span>
+      )}
+    </Td>
+  );
+  return (
+    <Card>
+      <CardHeader className="pb-1">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Icon className="h-4 w-4 text-teal-600" aria-hidden /> {title}
+        </CardTitle>
+      </CardHeader>
+      <Table className="table-fixed">
+        <colgroup>
+          <col />
+          <col className="w-[4.5rem]" />
+          <col className="w-[4.5rem]" />
+          <col className="w-[5.5rem]" />
+          <col className="w-[5.5rem]" />
+        </colgroup>
+        <thead>
+          <tr>
+            <Th>{label}</Th>
+            <Th className="text-right">Raised</Th>
+            <Th className="text-right">Open</Th>
+            <Th className="text-right">Resolved</Th>
+            <Th className="text-right">Over 7 days</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r) => {
+            const at = (extra: Record<string, string> = {}) => (r.name ? link(r.name, extra) : null);
+            return (
+              <tr key={r.name ?? "none"} className="hover:bg-muted/40">
+                <Td className="truncate py-2 font-medium">
+                  {r.name ?? <span className="font-normal text-muted-foreground">Not given</span>}
+                  {r.city && r.city !== r.name ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">{r.city}</span> : null}
+                </Td>
+                {cell(r.raised, at(), "font-medium text-slate-900")}
+                {cell(r.open, at({ status: "open" }), "text-amber-600")}
+                {cell(r.resolved, at({ status: "resolved" }), "text-teal-700")}
+                {cell(r.stale, null, "font-medium text-red-600")}
+              </tr>
+            );
+          })}
+          <tr className="border-t-2 border-border bg-slate-50 font-semibold">
+            <Td className="py-2">Total</Td>
+            <Td className="py-2 text-right tabular-nums">{num(total.raised)}</Td>
+            <Td className="py-2 text-right tabular-nums text-amber-600">{num(total.open)}</Td>
+            <Td className="py-2 text-right tabular-nums text-teal-700">{num(total.resolved)}</Td>
+            <Td className="py-2 text-right tabular-nums text-red-600">{num(total.stale)}</Td>
+          </tr>
+        </tbody>
+      </Table>
+    </Card>
   );
 }

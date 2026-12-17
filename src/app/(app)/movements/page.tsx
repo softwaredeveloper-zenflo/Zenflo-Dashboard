@@ -11,9 +11,6 @@ import { MOVEMENT_STATUSES, MOVEMENT_STATUS_LABEL, MOVEMENT_TYPES, MOVEMENT_TYPE
 import { movementRows } from "@/lib/movement-queries";
 import { can } from "@/lib/permissions";
 import { pageNumber, type SearchParams } from "@/lib/utils";
-import { Suspense } from "react";
-import { MovementsShowcase } from "@/components/showcases";
-import { DeckPanelSkeleton } from "@/components/viz3d/panel";
 import { DownloadButton } from "@/components/download-button";
 import { movementFilters } from "@/lib/filters/movements";
 
@@ -64,9 +61,6 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
         <Pagination basePath="/movements" params={f} page={page} pageSize={PAGE_SIZE} total={total} />
       </Card>
 
-      <Suspense fallback={<DeckPanelSkeleton />}>
-        <MovementsShowcase />
-      </Suspense>
     </div>
   );
 }

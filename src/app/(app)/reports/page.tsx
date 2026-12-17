@@ -4,7 +4,6 @@ import { sendDailyReportNow, sendDailyReportToMe } from "@/actions/reports";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ReportTrend } from "@/components/report-trend";
 import { TargetsReport } from "@/components/targets-report";
-import { ReportsShowcase } from "@/components/showcases";
 import { StatCard } from "@/components/stat-card";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/card";
@@ -266,7 +265,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
 
       <ResolvedTickets day={day} isToday={r.isToday} list={t.resolvedList} total={t.resolved} earlier={t.resolvedEarlier} />
 
-      <ReportsShowcase trend={trend} />
 
       <p className="text-xs text-muted-foreground">
         Fleet and driver totals, and everything marked &quot;now&quot;, are the current position. Day figures use India time. Last syncs: vehicles{" "}
