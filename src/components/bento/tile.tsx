@@ -1,10 +1,9 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { Tilt } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
-// One tile of the dashboard's bento grid: tilts in 3D under the mouse, with an
+// One tile of the dashboard's bento grid (static, no hover motion), with an
 // icon chip, a title, an optional "open" link in the corner, and free content.
 export function Tile({
   title,
@@ -24,7 +23,7 @@ export function Tile({
   children: React.ReactNode;
 }) {
   return (
-    <Tilt className={cn("bento-tile group", `bento-${tone}`, className)}>
+    <div className={cn("bento-tile group", `bento-${tone}`, className)}>
       <div className="preserve-3d flex h-full flex-col p-4">
         <div className="depth-1 mb-2.5 flex items-center gap-2.5">
           <span className="bento-icon">
@@ -43,7 +42,7 @@ export function Tile({
         </div>
         <div className="preserve-3d flex flex-1 flex-col">{children}</div>
       </div>
-    </Tilt>
+    </div>
   );
 }
 

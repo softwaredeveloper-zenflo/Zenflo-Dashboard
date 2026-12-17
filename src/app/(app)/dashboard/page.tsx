@@ -1,6 +1,5 @@
 import { AlertTriangle, CheckCircle2, Gauge, IndianRupee, MapPin, Route, Target, Truck, UserRound, Wrench } from "lucide-react";
 import Link from "next/link";
-import { Fragment } from "react";
 import { BrandMark } from "@/components/brand-logo";
 import { Donut, Figure, LegendRow, Tile } from "@/components/bento/tile";
 import { requirePage } from "@/lib/auth";
@@ -67,33 +66,14 @@ export default async function DashboardPage() {
         {/* ---------------- Fleet hero ---------------- */}
         {v ? (
           <Tile title="Fleet overview" icon={Truck} tone="indigo" href="/vehicles" hrefLabel="All vehicles" className="md:col-span-6 lg:col-span-12">
-            {/* Four plain numbers: the whole fleet, then where it is. Deployed +
-                idle (ready) + under repair add up to the total. */}
-            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+            {/* Three plain numbers: the whole fleet, active deployed, unfit. */}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {[
                 { k: "Total vehicles", n: v.total, sub: "All categories", href: "/vehicles", tone: "text-slate-900" },
-                { k: "On the road (deployed)", n: v.deployed, sub: pctOf(v.deployed, v.total), href: "/vehicles?deployment=deployed", tone: "text-indigo-700" },
-                { k: "Ready to deploy", n: v.idleFit, sub: `Idle and fit · ${pctOf(v.idleFit, v.total)}`, href: "/vehicles?deployment=idle&condition=fit", tone: "text-teal-700" },
-                { k: "Under repair", n: v.idleUnfit, sub: `Idle and unfit · ${pctOf(v.idleUnfit, v.total)}`, href: "/vehicles?deployment=idle&condition=unfit", tone: "text-red-600" },
-              ].map((s, i) => (
-                <Fragment key={s.k}>
-                {i === 2 ? (
-                  <div className="flex items-center rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2">
-                    <span className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-slate-200/70">
-                      {[
-                        { k: "Leasing", n: v.leasing, href: "/vehicles?model=leasing" },
-                        { k: "Renting", n: v.renting, href: "/vehicles?model=renting" },
-                      ].map((b) => (
-                        <Link key={b.k} href={b.href} className="min-w-0 px-3 first:pl-0 last:pr-0 hover:underline">
-                          <span className="block text-sm text-muted-foreground">{b.k}</span>
-                          <span className="block text-2xl font-semibold tabular-nums text-violet-700">{num(b.n)}</span>
-                          <span className="block truncate text-xs text-muted-foreground">{pctOf(b.n, v.total)}</span>
-                        </Link>
-                      ))}
-                    </span>
-                  </div>
-                ) : null}
-                <Link href={s.href} className="flex items-center gap-2 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+                { k: "Active deployed vehicles", n: v.deployed, sub: pctOf(v.deployed, v.total), href: "/vehicles?deployment=deployed", tone: "text-indigo-700" },
+                { k: "Unfit", n: v.unfit, sub: pctOf(v.unfit, v.total), href: "/vehicles?condition=unfit", tone: "text-red-600" },
+              ].map((s) => (
+                <Link key={s.k} href={s.href} className="flex items-center gap-2 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2">
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-muted-foreground">{s.k}</span>
                     <span className={cn("block text-2xl font-semibold tabular-nums", s.tone)}>{num(s.n)}</span>
@@ -101,7 +81,6 @@ export default async function DashboardPage() {
                   </span>
                   <BrandMark className="h-5 self-start opacity-40" label="" />
                 </Link>
-                </Fragment>
               ))}
             </div>
             {/* Categories (3-Wheeler left, 2-Wheeler right): one row per variant
@@ -154,13 +133,13 @@ export default async function DashboardPage() {
         {/* ---------------- Deployed / Idle ---------------- */}
         {v ? (
           <>
-            <Tile title="Deployed vehicles" icon={Gauge} tone="indigo" href="/vehicles?deployment=deployed" className="md:col-span-3 lg:col-span-4">
+            <Tile title="Active deployed vehicles" icon={Gauge} tone="indigo" href="/vehicles?deployment=deployed" className="md:col-span-3 lg:col-span-4">
               <div className="flex items-center gap-4">
                 <Donut
                   a={{ label: "Renting", value: v.deployedRenting, color: C.indigo }}
                   b={{ label: "Leasing", value: v.deployedLeasing, color: C.teal }}
                   center={num(v.deployed)}
-                  sub="deployed"
+                  sub="active deployed"
                 />
                 <div className="flex-1 space-y-0.5">
                   <LegendRow seg={{ label: "Renting", value: v.deployedRenting, color: C.indigo, href: "/vehicles?deployment=deployed&model=renting" }} />
@@ -320,7 +299,7 @@ export default async function DashboardPage() {
             {attention.length ? (
               <div className="flex flex-wrap justify-center gap-2.5" /* centred wrap: a short last row sits in the middle */>
                 {attention.map((a) => (
-                  <Link key={a.text} href={a.href} className="min-w-0 basis-[calc(50%-0.3125rem)] sm:basis-[calc(25%-0.46875rem)] rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+                  <Link key={a.text} href={a.href} className="min-w-0 basis-[calc(50%-0.3125rem)] sm:basis-[calc(25%-0.46875rem)] rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2">
                     <span className="flex items-center gap-2">
                       <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[a.tone])} />
                       <span className="text-2xl font-semibold tabular-nums text-slate-900">{a.n}</span>
@@ -356,7 +335,7 @@ function StatBoxes({ items, cols }: { items: { k: string; n: string; sub?: strin
   return (
     <div className={cn("grid gap-2.5", cols)}>
       {items.map((s) => (
-        <Link key={s.k} href={s.href} className="min-w-0 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2 transition hover:border-indigo-200 hover:shadow-elev-1">
+        <Link key={s.k} href={s.href} className="min-w-0 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2">
           <span className="block truncate text-sm text-muted-foreground">{s.k}</span>
           <span className={cn("block truncate text-2xl font-semibold tabular-nums", s.tone ?? "text-slate-900")}>{s.n}</span>
           {s.sub ? <span className="block truncate text-xs text-muted-foreground">{s.sub}</span> : null}

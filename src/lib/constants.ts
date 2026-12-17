@@ -144,3 +144,5 @@ export function pick<T extends string>(value: unknown, list: readonly T[]): T | 
 // platform has no active 3W drivers, dashboards and the daily report count
 // this many (active, 3W, on Renting). Real data replaces it automatically.
 export const RENTAL_3W_DRIVERS_DEFAULT = 300;
+// Same for rental 2W drivers, while the platform has no active 2W drivers.
+export const RENTAL_2W_DRIVERS_DEFAULT = 10;

@@ -33,16 +33,27 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The sidebar only lists what this account may open. Pages and actions
   // check again on the server; this is presentation, not the security boundary.
   const nav: NavItem[] = [];
+  // Sub-pages sit under their parent (Assignment under Vehicles, Approval under
+  // Movement, Daily Targets under Reports). Without access to the parent, a
+  // sub-page is listed on its own instead.
+  const group = (parent: NavItem | null, kids: (NavItem | null)[]) => {
+    const children = kids.filter((k): k is NavItem => k !== null);
+    if (parent) nav.push(children.length ? { ...parent, children } : parent);
+    else nav.push(...children);
+  };
   if (can(user, "dashboard", "view")) nav.push({ key: "dashboard", label: "Main Dashboard", href: "/dashboard" });
-  if (can(user, "vehicles", "view")) nav.push({ key: "vehicles", label: "Vehicle Management", href: "/vehicles" });
+  group(can(user, "vehicles", "view") ? { key: "vehicles", label: "Vehicle Management", href: "/vehicles" } : null, [
+    can(user, "assignments", "view") ? { key: "assignments", label: "Vehicle Assignment", href: "/assignments" } : null,
+  ]);
   if (can(user, "drivers", "view")) nav.push({ key: "drivers", label: "Driver Management", href: "/drivers" });
-  if (can(user, "assignments", "view")) nav.push({ key: "assignments", label: "Vehicle Assignment", href: "/assignments" });
-  if (can(user, "movements", "view")) nav.push({ key: "movements", label: "Vehicle Movement", href: "/movements" });
-  if (showApprovals) nav.push({ key: "approvals", label: "Movement Approval", href: "/approvals", badge: pending });
+  group(can(user, "movements", "view") ? { key: "movements", label: "Vehicle Movement", href: "/movements" } : null, [
+    showApprovals ? { key: "approvals", label: "Movement Approval", href: "/approvals", badge: pending } : null,
+  ]);
   if (can(user, "tickets", "view")) nav.push({ key: "tickets", label: "Service Tickets", href: "/tickets" });
   if (can(user, "expenses", "view") || user.isExpenseApprover) nav.push({ key: "expenses", label: "Expense Management", href: "/expenses", badge: pendingExpenses });
-  if (can(user, "targets", "view")) nav.push({ key: "targets", label: "Daily Targets", href: "/targets" });
-  if (can(user, "reports", "view")) nav.push({ key: "reports", label: "Reports & Analytics", href: "/reports" });
+  group(can(user, "reports", "view") ? { key: "reports", label: "Reports & Analytics", href: "/reports" } : null, [
+    can(user, "targets", "view") ? { key: "targets", label: "Daily Targets", href: "/targets" } : null,
+  ]);
   if (admin) nav.push({ key: "users", label: "User Management", href: "/users" });
   if (admin) nav.push({ key: "settings", label: "Settings", href: "/settings" });
 

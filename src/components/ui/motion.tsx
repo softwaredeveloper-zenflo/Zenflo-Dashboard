@@ -3,54 +3,16 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const MAX_TILT = 8; // degrees: enough to read as 3D, not enough to blur text
-
 function prefersStill() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-// Card that tilts toward the pointer with a moving light glare. Pointer moves
-// are coalesced to one style write per animation frame and go straight to CSS
-// variables, so React never re-renders while the mouse moves. Touch screens
-// and reduced-motion users get a flat card.
+// Static card wrapper. It used to tilt in 3D under the mouse; that motion was
+// removed on request, so cards stay still on hover.
 export function Tilt({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const frame = React.useRef(0);
-
-  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.pointerType !== "mouse" || prefersStill()) return;
-    const el = ref.current;
-    if (!el) return;
-    const { clientX, clientY } = e;
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
-      const r = el.getBoundingClientRect();
-      const px = (clientX - r.left) / r.width; // 0..1
-      const py = (clientY - r.top) / r.height;
-      el.style.setProperty("--ry", `${(px - 0.5) * 2 * MAX_TILT}deg`);
-      el.style.setProperty("--rx", `${(0.5 - py) * 2 * MAX_TILT}deg`);
-      el.style.setProperty("--gx", `${px * 100}%`);
-      el.style.setProperty("--gy", `${py * 100}%`);
-      el.dataset.active = "true";
-    });
-  }
-
-  function onPointerLeave() {
-    const el = ref.current;
-    if (!el) return;
-    cancelAnimationFrame(frame.current);
-    el.style.setProperty("--rx", "0deg");
-    el.style.setProperty("--ry", "0deg");
-    el.dataset.active = "false";
-  }
-
-  React.useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
   return (
-    <div ref={ref} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} className={cn("tilt relative", className)} {...props}>
+    <div className={cn("relative", className)} {...props}>
       {children}
-      <span aria-hidden className="tilt-sheen" />
-      <span aria-hidden className="tilt-glare" />
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // There are no stored counters anywhere in the schema.
 import { and, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { RENTAL_3W_DRIVERS_DEFAULT } from "@/lib/constants";
+import { RENTAL_2W_DRIVERS_DEFAULT, RENTAL_3W_DRIVERS_DEFAULT } from "@/lib/constants";
 import { cities, drivers, expenses, serviceTickets, vehicleAssignments, vehicleMovements, vehicles } from "@/db/schema";
 
 const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
@@ -36,12 +36,20 @@ export async function vehicleStats() {
 export async function driverStats() {
   // The two counts are independent: run them together (one round trip, not two).
   const [[r], [renting]] = await Promise.all([driverCounts(), driversOnRenting()]);
-  // No 3W driver data yet: count the default rental 3W drivers instead.
-  if (r.active3w === 0) {
-    const k = RENTAL_3W_DRIVERS_DEFAULT;
-    return { ...r, total: r.total + k, active: r.active + k, active3w: k, onRenting: renting.total + k, provisional: true };
-  }
-  return { ...r, onRenting: renting.total, provisional: false };
+  // No 3W / 2W driver data yet: count the default rental drivers instead
+  // (300 3W, 10 2W). Real data replaces each default as soon as it exists.
+  const add3w = r.active3w === 0 ? RENTAL_3W_DRIVERS_DEFAULT : 0;
+  const add2w = r.active2w === 0 ? RENTAL_2W_DRIVERS_DEFAULT : 0;
+  const k = add3w + add2w;
+  return {
+    ...r,
+    total: r.total + k,
+    active: r.active + k,
+    active3w: r.active3w + add3w,
+    active2w: r.active2w + add2w,
+    onRenting: renting.total + k,
+    provisional: k > 0,
+  };
 }
 
 function driverCounts() {
