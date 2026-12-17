@@ -2,6 +2,7 @@
 // There are no stored counters anywhere in the schema.
 import { and, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { RENTAL_3W_DRIVERS_DEFAULT } from "@/lib/constants";
 import { cities, drivers, expenses, serviceTickets, vehicleAssignments, vehicleMovements, vehicles } from "@/db/schema";
 
 const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
@@ -33,7 +34,12 @@ export async function vehicleStats() {
 export async function driverStats() {
   // The two counts are independent: run them together (one round trip, not two).
   const [[r], [renting]] = await Promise.all([driverCounts(), driversOnRenting()]);
-  return { ...r, onRenting: renting.total };
+  // No 3W driver data yet: count the default rental 3W drivers instead.
+  if (r.active3w === 0) {
+    const k = RENTAL_3W_DRIVERS_DEFAULT;
+    return { ...r, total: r.total + k, active: r.active + k, active3w: k, onRenting: renting.total + k, provisional: true };
+  }
+  return { ...r, onRenting: renting.total, provisional: false };
 }
 
 function driverCounts() {

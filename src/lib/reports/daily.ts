@@ -6,7 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { cities, drivers, emailOutbox, expenses, hubs, movementApprovals, serviceTickets, vehicleAssignments, vehicleMovements, vehicleStatusHistory, vehicles } from "@/db/schema";
 import { getSettings } from "@/lib/audit";
-import { MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
+import { MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, RENTAL_3W_DRIVERS_DEFAULT, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
 import { targetsSummaryFor } from "@/lib/targets/summary";
 import { movementNo } from "@/lib/utils";
 
@@ -110,6 +110,7 @@ export async function buildDailyReport(day: string) {
     db
       .select({
         active: n(sql`count(*) filter (where ${drivers.status} = 'active')`),
+        active3w: n(sql`count(*) filter (where ${drivers.status} = 'active' and ${drivers.category} = '3w')`),
         inactive: n(sql`count(*) filter (where ${drivers.status} = 'inactive')`),
       })
       .from(drivers),
@@ -271,7 +272,11 @@ export async function buildDailyReport(day: string) {
     generatedAt: new Date().toISOString(),
     fleet: { ...fleet, ...changes, utilisation: fleet.total ? Math.round((fleet.deployed / fleet.total) * 100) : 0 },
     cities: cityRows,
-    drivers: { ...driverRow, ...assignRow },
+    // No 3W driver data yet: count the default rental 3W drivers instead.
+    drivers:
+      driverRow.active3w === 0
+        ? { ...driverRow, ...assignRow, active: driverRow.active + RENTAL_3W_DRIVERS_DEFAULT, active3w: RENTAL_3W_DRIVERS_DEFAULT }
+        : { ...driverRow, ...assignRow },
     movements: {
       ...mv,
       list: mvList.map((m) => ({

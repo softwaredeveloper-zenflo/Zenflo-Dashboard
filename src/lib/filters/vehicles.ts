@@ -68,9 +68,9 @@ export function vehicleFilters(sp: Params) {
   if (iot) base.push(ilike(vehicles.iotNumber, `%${iot}%`));
   if (/^[0-9a-f-]{36}$/i.test(f.city)) base.push(eq(vehicles.cityId, f.city));
   if (/^[0-9a-f-]{36}$/i.test(f.hub)) base.push(eq(vehicles.hubId, f.hub));
-  // Leasing client filter: always limited to Leasing vehicles.
+  // Client filter (Leasing and Renting clients); combine with the business
+  // model filter to narrow it to one model.
   if (f.client) {
-    base.push(eq(vehicles.businessModel, "leasing"));
     base.push(
       f.client === "none"
         ? or(isNull(vehicles.client), eq(sql`trim(${vehicles.client})`, ""))!

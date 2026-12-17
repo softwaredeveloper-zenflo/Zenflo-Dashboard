@@ -1,5 +1,6 @@
-import { Body, Button, Container, Head, Heading, Hr, Html, Preview, Section, Text } from "@react-email/components";
+import { Body, Button, Container, Head, Heading, Hr, Html, Img, Preview, Section, Text } from "@react-email/components";
 import * as React from "react";
+import { LOGO_CID } from "./logo";
 
 // One layout for every notification; the outbox row stores this payload.
 // Written with createElement (no JSX) so the seed scripts can load it too.
@@ -109,7 +110,8 @@ export function NotificationEmail({ title, intro, rows, linkUrl, linkLabel, kpis
       h(
         Container,
         { style: { backgroundColor: "#ffffff", borderRadius: 8, padding: 24, maxWidth: wide ? 680 : 560 } },
-        h(Text, { style: { color: "#0f766e", fontWeight: 700, fontSize: 13, margin: 0 } }, "ZENFLO SOLUTIONS"),
+        // Logo travels as an inline attachment (cid), see outbox.ts.
+        h(Img, { src: `cid:${LOGO_CID}`, alt: "Zenflo", width: 56, height: 60, style: { display: "block", margin: "0 0 4px" } }),
         h(Heading, { as: "h2", style: { fontSize: 20, margin: "8px 0 12px" } }, title),
         h(Text, { style: { fontSize: 14, color: "#334155" } }, intro),
         h(

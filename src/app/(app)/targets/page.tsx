@@ -1,12 +1,11 @@
-import { ChevronLeft, ChevronRight, ExternalLink, IndianRupee, Target, Truck, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Target } from "lucide-react";
 import Link from "next/link";
-import * as React from "react";
 import { LiveRefresh } from "@/components/live-refresh";
 import { TargetsChart } from "@/components/targets-chart";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { requirePage } from "@/lib/auth";
-import { NO_TARGET, noTargetNote, RENT_NOTE, totals } from "@/lib/targets/parse";
+import { noTargetNote, RENT_NOTE, totals } from "@/lib/targets/parse";
 import { tryGetTargets } from "@/lib/targets/source";
 import { cn, first, type SearchParams } from "@/lib/utils";
 
@@ -18,6 +17,20 @@ const pct = (a: number | null, b: number) => (a === null || !b ? null : (a / b) 
 const shortDay = (day: string) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 const dayLong = (day: string) =>
   new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+
+// Ways to order the City-wise table. "perf" ranks by achievement %: the
+// selected day's achieved ÷ target when known, otherwise the previous day's
+// logins ÷ that day's target (the latest result the sheet has).
+const SORTS = [
+  { key: "sheet", label: "Sheet order" },
+  { key: "best", label: "Best performing" },
+  { key: "worst", label: "Needs attention" },
+  { key: "fit", label: "Highest fit %" },
+  { key: "unfit", label: "Most unfit" },
+  { key: "deployed", label: "Most deployed" },
+  { key: "city", label: "City A-Z" },
+] as const;
+type SortKey = (typeof SORTS)[number]["key"];
 
 // Achievement colour: on target, close, or behind.
 const tone = (p: number | null) => (p === null ? "#94a3b8" : p >= 95 ? "#0d9488" : p >= 80 ? "#d97706" : "#ef4444");
@@ -42,53 +55,17 @@ function GapCell({ value, pending }: { value: number | null; pending: boolean })
   );
 }
 
-// One group of headline figures: three numbers side by side, then a bar.
-function Panel({ icon: Icon, title, tone: iconTone, note, children }: { icon: LucideIcon; title: string; tone: string; note?: string; children: React.ReactNode }) {
-  const items = React.Children.toArray(children);
+// One plain figure: small label, big number, one short line under it.
+function Fig({ label, value, sub, color, muted }: { label: string; value: string; sub?: string; color?: string; muted?: boolean }) {
   return (
-    <section className="surface flex flex-col p-4">
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100">
-          <Icon className={cn("h-4 w-4", iconTone)} aria-hidden />
-        </span>
-        {title}
-        {note ? <span className="ml-auto text-[11px] font-normal text-muted-foreground">{note}</span> : null}
-      </h2>
-      <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/70">{items.slice(0, -1)}</div>
-      <div className="mt-auto pt-4">{items.at(-1)}</div>
-    </section>
-  );
-}
-
-function Stat({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: string }) {
-  return (
-    <div className="min-w-0 px-3 first:pl-0 last:pr-0">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={cn("mt-0.5 truncate text-xl font-semibold tabular-nums text-slate-900", accent)} title={value}>
-        {value}
-      </p>
-      {sub ? <p className="truncate text-xs text-muted-foreground" title={sub}>{sub}</p> : null}
-    </div>
-  );
-}
-
-function Progress({ label, value, detail }: { label: string; value: number | null; detail: string }) {
-  return (
-    <div>
-      <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
-        <span className="truncate text-muted-foreground">{label}</span>
-        <span className="shrink-0 tabular-nums">
-          <span className="text-muted-foreground">{detail}</span>
-          {value === null ? null : (
-            <span className="ml-1.5 font-semibold" style={{ color: tone(value) }}>
-              {value.toFixed(0)}%
-            </span>
-          )}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-        <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${Math.min(100, value ?? 0)}%`, background: tone(value) }} />
-      </div>
+    <div className="min-w-0">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={cn("mt-0.5 text-2xl font-semibold tabular-nums", muted ? "text-slate-400" : "text-slate-900")}>{value}</p>
+      {sub ? (
+        <p className="text-xs text-muted-foreground" style={color ? { color } : undefined}>
+          {sub}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -131,12 +108,47 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
   const prevNoTarget = prevHist !== null && prevHist.target <= 0;
   const yesterdayPct = prevHist ? pct(t.prevDayLogins, prevHist.target) : null;
 
+  // City performance + sorting for the City-wise table.
+  const sortWanted = first(sp.sort);
+  const sort: SortKey = SORTS.some((o) => o.key === sortWanted) ? (sortWanted as SortKey) : "sheet";
+  const sortHref = (key: SortKey) => {
+    const q = new URLSearchParams();
+    if (wanted && found >= 0) q.set("day", block.day);
+    if (key !== "sheet") q.set("sort", key);
+    const qs = q.toString();
+    return qs ? `/targets?${qs}` : "/targets";
+  };
+  const perfBasis = block.cities.some((c) => (hist.cities[c.city]?.achieved ?? null) !== null && c.target > 0) ? "today" : prevHist ? "prev" : null;
+  const perfLabel = perfBasis === "today" ? `Achieved ÷ target · ${shortDay(block.day)}` : perfBasis === "prev" ? `Prev. day logins ÷ target · ${shortDay(prevHist!.day)}` : "Performance";
+  const perfOf = (c: (typeof block.cities)[number]): number | null => {
+    if (perfBasis === "today") return c.target > 0 ? pct(hist.cities[c.city]?.achieved ?? null, c.target) : null;
+    if (perfBasis === "prev") return pct(c.prevDayLogins, prevHist!.cities[c.city]?.target ?? 0);
+    return null;
+  };
+  const rows = block.cities.map((c) => ({ c, perf: perfOf(c), fit: pct(c.active, c.deployed) ?? 0 }));
+  const ranked = rows.filter((r) => r.perf !== null).sort((a, b) => b.perf! - a.perf!);
+  const rankOf = new Map(ranked.map((r, k) => [r.c.city, k + 1]));
+  const bestCity = ranked.length > 1 ? ranked[0].c.city : null;
+  const worstCity = ranked.length > 1 ? ranked[ranked.length - 1].c.city : null;
+  const nullsLast = (a: number | null, b: number | null, dir: 1 | -1) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : dir * (a - b));
+  const sorted = [...rows].sort((a, b) => {
+    switch (sort) {
+      case "best": return nullsLast(a.perf, b.perf, -1);
+      case "worst": return nullsLast(a.perf, b.perf, 1);
+      case "fit": return b.fit - a.fit;
+      case "unfit": return b.c.unfit - a.c.unfit;
+      case "deployed": return b.c.deployed - a.c.deployed;
+      case "city": return a.c.city.localeCompare(b.c.city);
+      default: return 0;
+    }
+  });
+
   return (
     <div className="space-y-6">
       <PageHeader title="Daily Targets" description={`Rental operations · ${dayLong(block.day)} · from the Daily Target sheet, updates live every minute`}>
         <LiveRefresh seconds={60} />
         <Link
-          href={i > 0 ? `/targets?day=${days[i - 1].day}` : "#"}
+          href={i > 0 ? `/targets?day=${days[i - 1].day}${sort !== "sheet" ? `&sort=${sort}` : ""}` : "#"}
           aria-disabled={i === 0}
           className={cn(buttonVariants({ variant: "outline", size: "icon" }), i === 0 && "pointer-events-none opacity-40")}
           aria-label="Previous day"
@@ -145,6 +157,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
           <ChevronLeft className="h-4 w-4" />
         </Link>
         <form action="/targets" className="flex items-center gap-2">
+          {sort !== "sheet" ? <input type="hidden" name="sort" value={sort} /> : null}
           <select name="day" defaultValue={block.day} aria-label="Day" className="h-9 rounded-md border border-slate-200 bg-white px-2 text-sm shadow-elev-1">
             {[...days].reverse().map((d) => (
               <option key={d.day} value={d.day}>
@@ -158,7 +171,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
           </button>
         </form>
         <Link
-          href={i < days.length - 1 ? `/targets?day=${days[i + 1].day}` : "#"}
+          href={i < days.length - 1 ? `/targets?day=${days[i + 1].day}${sort !== "sheet" ? `&sort=${sort}` : ""}` : "#"}
           aria-disabled={i === days.length - 1}
           className={cn(buttonVariants({ variant: "outline", size: "icon" }), i === days.length - 1 && "pointer-events-none opacity-40")}
           aria-label="Next day"
@@ -173,70 +186,42 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
         ) : null}
       </PageHeader>
 
-      {noTarget ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-          {noTargetNote(block.day)}. Logins and revenue still count as earnings, but there is no achievement % for this day, and it is left out of month-to-date achievement.
-        </p>
-      ) : null}
-
-      {/* ---------- Headline figures: logins, revenue, fleet ---------- */}
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Panel icon={Target} title="Logins" tone="text-indigo-600">
-          <Stat label="Target" value={noTarget ? "Not set" : num(t.target)} sub={noTarget ? NO_TARGET : `${(pct(t.target, t.deployed) ?? 0).toFixed(0)}% of deployed`} accent={noTarget ? "text-slate-400" : "text-indigo-700"} />
-          <Stat
-            label={noTarget ? "Logins" : "Achieved"}
-            value={achieved === null ? "Pending" : num(achieved)}
-            sub={achieved === null ? "After next day's sheet" : noTarget ? "No target that day" : `${(pct(achieved, t.target) ?? 0).toFixed(1)}% of target`}
-            accent={achieved === null ? "text-slate-400" : "text-teal-700"}
-          />
-          <Stat
-            label="Previous day"
-            value={num(t.prevDayLogins)}
-            sub={prevNoTarget ? "No target that day" : yesterdayPct === null ? "Logins" : `of ${num(prevHist!.target)} target`}
-          />
-          <Progress
-            {...(achieved !== null && !noTarget
-              ? { label: `Achievement · ${shortDay(block.day)}`, value: pct(achieved, t.target), detail: `${num(achieved)} of ${num(t.target)}` }
-              : prevHist && !prevNoTarget
-                ? { label: `Previous day achievement · ${shortDay(prevHist.day)}`, value: yesterdayPct, detail: `${num(t.prevDayLogins)} of ${num(prevHist.target)}` }
-                : { label: prevHist ? `Previous day · ${shortDay(prevHist.day)}` : "Achievement", value: null, detail: prevNoTarget ? `${num(t.prevDayLogins)} logins, no target set` : "Not known yet" })}
-          />
-        </Panel>
-
-        <Panel icon={IndianRupee} title="Revenue" tone="text-teal-600" note={RENT_NOTE}>
-          <Stat label="Target" value={noTarget ? "Not set" : rupees(t.targetRevenue)} sub={noTarget ? NO_TARGET : "Login target × rent"} accent={noTarget ? "text-slate-400" : "text-indigo-700"} />
-          <Stat
-            label="Actual"
-            value={actualRevenue === null ? "Pending" : rupees(actualRevenue)}
-            sub={actualRevenue === null ? "After next day's sheet" : noTarget ? "Earned, no target" : "Achieved × rent"}
-            accent={actualRevenue === null ? "text-slate-400" : "text-teal-700"}
-          />
-          <Stat
-            label="Gap"
-            value={noTarget ? "-" : revenueGap === null ? "Pending" : `${revenueGap < 0 ? "−" : "+"}${rupees(Math.abs(revenueGap))}`}
-            sub={noTarget ? "Nothing to compare" : revenueGap === null ? "Actual − target" : revenueGap < 0 ? "Below target" : "On or above target"}
-            accent={noTarget || revenueGap === null ? "text-slate-400" : revenueGap < 0 ? "text-red-600" : "text-teal-700"}
-          />
-          <Progress
-            {...(actualRevenue !== null && !noTarget
-              ? { label: `Revenue achieved · ${shortDay(block.day)}`, value: pct(actualRevenue, t.targetRevenue), detail: `${rupees(actualRevenue)} of ${rupees(t.targetRevenue)}` }
-              : prevHist && prevHist.actualRevenue !== null && !prevNoTarget
-                ? { label: `Previous day revenue · ${shortDay(prevHist.day)}`, value: pct(prevHist.actualRevenue, prevHist.targetRevenue), detail: `${rupees(prevHist.actualRevenue)} of ${rupees(prevHist.targetRevenue)}` }
-                : {
-                    label: prevHist ? `Previous day revenue · ${shortDay(prevHist.day)}` : "Revenue achieved",
-                    value: null,
-                    detail: prevHist?.actualRevenue != null ? `${rupees(prevHist.actualRevenue)} earned, no target set` : "Not known yet",
-                  })}
-          />
-        </Panel>
-
-        <Panel icon={Truck} title="Fleet" tone="text-slate-600">
-          <Stat label="Deployed" value={num(t.deployed)} sub={t.onboarding ? `${num(t.onboarding)} new onboarding` : `Total · ${block.cities.length} cities`} />
-          <Stat label="Active (fit)" value={num(t.active)} sub={`${(pct(t.active, t.deployed) ?? 0).toFixed(0)}% of deployed`} accent="text-teal-700" />
-          <Stat label="Unfit" value={num(t.unfit)} sub="Deployed − active" accent={t.unfit > 0 ? "text-red-600" : undefined} />
-          <Progress label="Fit ÷ deployed" value={pct(t.active, t.deployed)} detail={`${num(t.active)} fit · ${num(t.unfit)} unfit`} />
-        </Panel>
-      </div>
+      {/* ---------- Summary: one row of plain figures ---------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Summary · {shortDay(block.day)}</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {noTarget ? <span className="font-medium text-amber-700">{noTargetNote(block.day)}. </span> : null}
+            Rent: {RENT_NOTE}
+          </p>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
+            <Fig label="Login target" value={noTarget ? "Not set" : num(t.target)} sub={noTarget ? "No target in sheet" : `Revenue ${rupees(t.targetRevenue)}`} muted={noTarget} />
+            <Fig
+              label="Logins"
+              value={achieved === null ? "Pending" : num(achieved)}
+              sub={achieved === null ? "Known after next day" : noTarget ? "No target that day" : `${(pct(achieved, t.target) ?? 0).toFixed(0)}% of target`}
+              muted={achieved === null}
+              color={achieved === null || noTarget ? undefined : tone(pct(achieved, t.target))}
+            />
+            <Fig
+              label="Previous day logins"
+              value={num(t.prevDayLogins)}
+              sub={prevHist && !prevNoTarget && yesterdayPct !== null ? `${yesterdayPct.toFixed(0)}% of ${num(prevHist.target)}` : "No target that day"}
+              color={prevNoTarget ? undefined : tone(yesterdayPct)}
+            />
+            <Fig
+              label="Previous day revenue"
+              value={prevHist?.actualRevenue != null ? rupees(prevHist.actualRevenue) : "-"}
+              sub={prevHist?.actualRevenue != null && !prevNoTarget ? `${(pct(prevHist.actualRevenue, prevHist.targetRevenue) ?? 0).toFixed(0)}% of ${rupees(prevHist.targetRevenue)}` : "No target that day"}
+              color={prevHist?.actualRevenue != null && !prevNoTarget ? tone(pct(prevHist.actualRevenue, prevHist.targetRevenue)) : undefined}
+            />
+            <Fig label="Deployed" value={num(t.deployed)} sub={`${block.cities.length} cities${t.onboarding ? ` · ${num(t.onboarding)} onboarding` : ""}`} />
+            <Fig label="Fit / unfit" value={`${num(t.active)} / ${num(t.unfit)}`} sub={`${(pct(t.active, t.deployed) ?? 0).toFixed(0)}% fit`} color={tone(pct(t.active, t.deployed))} />
+          </div>
+        </CardContent>
+      </Card>
 
       {/* ---------- Cities ---------- */}
       <Card>
@@ -244,12 +229,35 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
           <CardTitle className="flex items-center gap-2">
             <Target className="h-4 w-4 text-teal-600" aria-hidden /> City-wise target
           </CardTitle>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">Sort by</span>
+            {SORTS.map((o) => (
+              <Link
+                key={o.key}
+                href={sortHref(o.key)}
+                scroll={false}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-medium ring-1 transition",
+                  sort === o.key ? "bg-teal-600 text-white ring-teal-600" : "bg-white text-slate-600 ring-slate-200 hover:ring-teal-400 hover:text-slate-900",
+                )}
+              >
+                {o.label}
+              </Link>
+            ))}
+          </div>
+          {bestCity && worstCity ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Ranked by {perfLabel.toLowerCase()}. Best: <span className="font-semibold text-teal-700">{bestCity}</span> · Lowest: <span className="font-semibold text-red-600">{worstCity}</span>
+            </p>
+          ) : null}
         </CardHeader>
         <CardContent className="p-0">
           <Table>
             <thead>
               <tr>
+                <Th className="w-10 text-center">#</Th>
                 <Th>City</Th>
+                <Th>Performance</Th>
                 <Th>Area manager</Th>
                 <Th className="text-right">Deployed</Th>
                 <Th className="text-right">Active (fit)</Th>
@@ -268,11 +276,29 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
               </tr>
             </thead>
             <tbody>
-              {block.cities.map((c) => {
+              {sorted.map(({ c, perf }) => {
                 const a = hist.cities[c.city]?.achieved ?? null;
+                const rank = rankOf.get(c.city);
                 return (
-                  <tr key={c.city}>
+                  <tr key={c.city} className={cn(c.city === bestCity && "bg-teal-50/60", c.city === worstCity && "bg-red-50/50")}>
+                    <Td className="text-center tabular-nums">
+                      {rank ? (
+                        <span
+                          className={cn(
+                            "inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold",
+                            c.city === bestCity ? "bg-teal-600 text-white" : c.city === worstCity ? "bg-red-500 text-white" : "bg-slate-100 text-slate-600",
+                          )}
+                        >
+                          {rank}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </Td>
                     <Td className="font-medium">{c.city}</Td>
+                    <Td title={perfLabel}>
+                      <PctBar value={perf} />
+                    </Td>
                     <Td className="text-muted-foreground">{c.am ?? "-"}</Td>
                     <Td className="text-right tabular-nums">{num(c.deployed)}</Td>
                     <Td className="text-right tabular-nums">{num(c.active)}</Td>
@@ -298,7 +324,11 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
                 );
               })}
               <tr className="bg-slate-50 font-semibold">
+                <Td />
                 <Td>Total</Td>
+                <Td>
+                  <PctBar value={perfBasis === "today" ? pct(achieved, t.target) : perfBasis === "prev" ? yesterdayPct : null} />
+                </Td>
                 <Td />
                 <Td className="text-right tabular-nums">{num(t.deployed)}</Td>
                 <Td className="text-right tabular-nums">{num(t.active)}</Td>
@@ -326,16 +356,6 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
         </CardContent>
       </Card>
 
-      {/* ---------- Trend ---------- */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Last {trend.length} days</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TargetsChart data={trend.map((h) => ({ day: h.day, target: h.target, achieved: h.achieved, targetRevenue: h.targetRevenue, actualRevenue: h.actualRevenue }))} />
-        </CardContent>
-      </Card>
-
       {/* ---------- Parking hubs ---------- */}
       {block.hubs.length ? (
         <Card>
@@ -360,7 +380,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
               <tbody>
                 {block.hubs.map((h, k) => (
                   <tr key={`${h.hub}-${k}`}>
-                    <Td className="text-muted-foreground">{block.hubs[k - 1]?.am === h.am ? "" : (h.am ?? "-")}</Td>
+                    <Td className="text-muted-foreground">{h.am ?? "-"}</Td>
                     <Td className="font-medium">{h.hub}</Td>
                     <Td className="text-right tabular-nums">{num(h.allocated)}</Td>
                     <Td className="text-right tabular-nums">{num(h.active)}</Td>
@@ -405,6 +425,16 @@ export default async function TargetsPage({ searchParams }: { searchParams: Sear
           </CardContent>
         </Card>
       ) : null}
+
+      {/* ---------- Trend ---------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Last {trend.length} days</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <TargetsChart data={trend.map((h) => ({ day: h.day, target: h.target, achieved: h.achieved, targetRevenue: h.targetRevenue, actualRevenue: h.actualRevenue }))} />
+        </CardContent>
+      </Card>
     </div>
   );
 }

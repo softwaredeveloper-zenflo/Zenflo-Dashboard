@@ -5,6 +5,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { Resend } from "resend";
 import { db, type DbOrTx } from "@/db";
 import { emailOutbox } from "@/db/schema";
+import { LOGO_CID, LOGO_PNG_BASE64 } from "./logo";
 import { NotificationEmail, type EmailPayload } from "./template";
 
 const MAX_ATTEMPTS = 6;
@@ -113,7 +114,15 @@ async function sendViaSmtp({ to, subject, email, ref }: Outgoing): Promise<strin
   // Gmail only sends as the signed-in mailbox (or its aliases).
   const from = process.env.SMTP_FROM || `Zenflo Platform <${process.env.SMTP_USER}>`;
   const [html, text] = await Promise.all([render(email), render(email, { plainText: true })]);
-  const info = await smtp().sendMail({ from, to, subject, html, text, headers: { "X-Entity-Ref-ID": ref } });
+  const info = await smtp().sendMail({
+    from,
+    to,
+    subject,
+    html,
+    text,
+    headers: { "X-Entity-Ref-ID": ref },
+    attachments: [{ filename: "zenflo-logo.png", content: Buffer.from(LOGO_PNG_BASE64, "base64"), contentType: "image/png", cid: LOGO_CID }],
+  });
   return info.messageId ?? null;
 }
 
@@ -122,7 +131,14 @@ async function sendViaResend({ to, subject, email, ref }: Outgoing): Promise<str
     throw new Error("Email is not configured: set SMTP_USER + SMTP_PASSWORD (Gmail) or RESEND_API_KEY + EMAIL_FROM.");
   }
   const resend = new Resend(process.env.RESEND_API_KEY);
-  const { data, error } = await resend.emails.send({ from: process.env.EMAIL_FROM, to, subject, react: email, headers: { "X-Entity-Ref-ID": ref } });
+  const { data, error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM,
+    to,
+    subject,
+    react: email,
+    headers: { "X-Entity-Ref-ID": ref },
+    attachments: [{ filename: "zenflo-logo.png", content: LOGO_PNG_BASE64, contentType: "image/png", inlineContentId: LOGO_CID }],
+  });
   if (error) throw new Error(error.message);
   return data?.id ?? null;
 }

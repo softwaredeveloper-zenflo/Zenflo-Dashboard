@@ -22,7 +22,7 @@ import * as React from "react";
 import { signOut } from "@/actions/session";
 import { AiChatWidget } from "@/components/ai-assistant";
 import { LivingArea, ModeToggle, ThemePicker } from "@/components/ambient";
-import { ZenfloMark } from "@/components/zenflo-logo";
+import { BrandMark } from "@/components/brand-logo";
 import { cn } from "@/lib/utils";
 
 const ICONS = {
@@ -80,7 +80,7 @@ export function AppShell({
         )}
       >
         <Link href="/dashboard" className="flex h-16 shrink-0 items-center gap-3 border-b border-white/5 px-[14px]" title="Zenflo Solutions · Dashboard">
-          <ZenfloMark size={36} label="Zenflo Solutions" />
+          <BrandMark className="h-8 w-9 object-contain" label="Zenflo Solutions" />
           <span className={cn("zf-word truncate text-[15px] font-black tracking-tight", collapsed && "lg:hidden")}>
             Zenflo <span className="font-medium text-teal-300">Solutions</span>
           </span>

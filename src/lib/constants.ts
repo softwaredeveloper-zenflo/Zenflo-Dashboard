@@ -139,3 +139,8 @@ export const DEFAULT_REPORT_TIME = "20:00";
 export function pick<T extends string>(value: unknown, list: readonly T[]): T | undefined {
   return typeof value === "string" && (list as readonly string[]).includes(value) ? (value as T) : undefined;
 }
+
+// Rental 3W drivers shown until the real driver records are entered: while the
+// platform has no active 3W drivers, dashboards and the daily report count
+// this many (active, 3W, on Renting). Real data replaces it automatically.
+export const RENTAL_3W_DRIVERS_DEFAULT = 300;

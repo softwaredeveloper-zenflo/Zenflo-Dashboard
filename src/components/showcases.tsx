@@ -55,7 +55,7 @@ export async function DriversShowcase() {
   ]);
   return (
     <DeckPanel eyebrow="Driver pool · live" title="Where the drivers are">
-      {d.active + d.inactive === 0 ? (
+      {byCity.length === 0 ? (
         <p className="py-6 text-sm text-slate-400">No drivers added yet. Once drivers are added, each city shows here as a 3D tower of active and inactive drivers.</p>
       ) : (
         <div className="grid grid-cols-1 items-center gap-6 xl:grid-cols-[auto_minmax(0,1fr)]">
