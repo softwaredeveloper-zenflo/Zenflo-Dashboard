@@ -83,6 +83,7 @@ function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection {
 export function reportEmail(r: DailyReport, recipientName?: string): EmailPayload {
   const f = r.fleet;
   const t = r.tickets;
+  const lt = r.leasingTickets;
   const m = r.movements;
   const d = r.drivers;
   const tg = r.targets;
@@ -97,7 +98,7 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
       { label: "Vehicles deployed", value: num(f.deployed), note: `${f.utilisation}% of ${num(f.total)}`, tone: "teal" },
       { label: "Vehicles idle", value: num(f.idle), note: `${num(f.idleUnfit)} unfit`, tone: "red" },
       { label: "Active drivers", value: num(d.active), note: `${num(d.onVehicleNow)} on a vehicle`, tone: "slate" },
-      { label: "Tickets today", value: num(t.raised), note: `${num(t.resolved)} resolved · ${num(t.openNow + t.inProgressNow)} open`, tone: "amber" },
+      { label: "Tickets today", value: num(t.raised + lt.raised), note: `Rental ${num(t.raised)} · Leasing ${num(lt.raised)}`, tone: "amber" },
       { label: "Movements today", value: num(m.requested), note: `${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval`, tone: "teal" },
       ...(tg
         ? [
@@ -126,13 +127,22 @@ export function reportEmail(r: DailyReport, recipientName?: string): EmailPayloa
         note: r.cities.length > 10 ? `Top 10 of ${r.cities.length} cities by fleet size.` : undefined,
       },
       {
-        title: "Service tickets",
+        title: "Service tickets · Rental",
         rows: [
           ["Raised today", num(t.raised)],
           ["Resolved today", num(t.resolved)],
           ["Open now", `${num(t.openNow + t.inProgressNow)} (${num(t.olderThan3Days)} older than 3 days)`],
         ],
         ...(t.cities.length ? { table: { head: ["City", "Raised", "Resolved", "Open"], rows: t.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) } } : {}),
+      },
+      {
+        title: "Service tickets · Leasing",
+        rows: [
+          ["Raised today", num(lt.raised)],
+          ["Resolved today", num(lt.resolved)],
+          ["Open now", `${num(lt.openNow)} (${num(lt.olderThan3Days)} older than 3 days)`],
+        ],
+        ...(lt.cities.length ? { table: { head: ["City", "Raised", "Resolved", "Open"], rows: lt.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) } } : {}),
       },
       {
         title: "Vehicle movements",

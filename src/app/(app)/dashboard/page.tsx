@@ -28,11 +28,12 @@ export default async function DashboardPage() {
   const seeTargets = can(user, "targets", "view");
   const today = istDay();
 
-  const [v, d, m, t, byCity, x, att, trend, targets, byVariant] = await Promise.all([
+  const [v, d, m, t, tl, byCity, x, att, trend, targets, byVariant] = await Promise.all([
     seeVehicles ? vehicleStats() : null,
     seeDrivers ? driverStats() : null,
     seeMovements ? movementStats() : null,
-    seeTickets ? ticketStats() : null,
+    seeTickets ? ticketStats("rental") : null,
+    seeTickets ? ticketStats("leasing") : null,
     seeVehicles ? vehiclesByCity(10) : null,
     seeExpenses ? expenseStats() : null,
     seeVehicles && seeTickets ? attentionStats() : null,
@@ -43,7 +44,7 @@ export default async function DashboardPage() {
   const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
   const num = (n: number) => n.toLocaleString("en-IN");
   const pctOf = (a: number, b: number) => `${b ? Math.round((a / b) * 100) : 0}% of fleet`;
-  const sum = (k: "ticketsRaised" | "ticketsResolved" | "movements" | "movementsDone" | "expenseAmount") => (trend ?? []).reduce((s, r) => s + r[k], 0);
+  const sum = (k: "ticketsRaised" | "ticketsResolved" | "leasingRaised" | "leasingResolved" | "movements" | "movementsDone" | "expenseAmount") => (trend ?? []).reduce((s, r) => s + r[k], 0);
 
   // Needs attention: only items that are non-zero, most urgent first.
   const attention = [
@@ -214,17 +215,39 @@ export default async function DashboardPage() {
         ) : null}
 
         {/* ---------------- Tickets ---------------- */}
-        {t ? (
+        {t && tl ? (
           <Tile title="Service tickets" icon={Wrench} tone="red" href="/tickets" className="md:col-span-6 lg:col-span-7">
-            <StatBoxes
-              cols="grid-cols-3"
-              items={[
-                { k: "Issued", n: num(t.issued), href: "/tickets" },
-                { k: "Open", n: num(t.open + t.inProgress), href: "/tickets?status=open", tone: "text-amber-600" },
-                { k: "Resolved", n: num(t.resolved), sub: `${t.issued ? Math.round((t.resolved / t.issued) * 100) : 0}% of issued`, href: "/tickets?status=resolved", tone: "text-teal-700" },
-              ]}
-            />
-            {trend ? <p className="mt-2.5 text-xs text-muted-foreground">Last 14 days: {num(sum("ticketsRaised"))} raised · {num(sum("ticketsResolved"))} resolved</p> : null}
+            {/* One row per service: Rental, then Leasing. */}
+            <div className="space-y-2">
+              {(
+                [
+                  ["Rental", t, ""],
+                  ["Leasing", tl, "service=leasing"],
+                ] as const
+              ).map(([label, s, q]) => {
+                const list = (status: string) => `/tickets/list?${[q, `status=${status}`].filter(Boolean).join("&")}`;
+                return (
+                  <div key={label} className="flex items-center gap-2.5">
+                    <span className="w-16 shrink-0 text-sm font-semibold text-slate-900">{label}</span>
+                    <div className="min-w-0 flex-1">
+                      <StatBoxes
+                        cols="grid-cols-3"
+                        items={[
+                          { k: "Issued", n: num(s.issued), href: q ? `/tickets?${q}` : "/tickets" },
+                          { k: "Open", n: num(s.open + s.inProgress), href: list("open"), tone: "text-amber-600" },
+                          { k: "Resolved", n: num(s.resolved), sub: `${s.issued ? Math.round((s.resolved / s.issued) * 100) : 0}% of issued`, href: list("resolved"), tone: "text-teal-700" },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {trend ? (
+              <p className="mt-2.5 text-xs text-muted-foreground">
+                Last 14 days: Rental {num(sum("ticketsRaised"))} raised · {num(sum("ticketsResolved"))} resolved — Leasing {num(sum("leasingRaised"))} raised · {num(sum("leasingResolved"))} resolved
+              </p>
+            ) : null}
           </Tile>
         ) : null}
 

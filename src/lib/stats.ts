@@ -88,7 +88,8 @@ export async function movementStats() {
   return r;
 }
 
-export async function ticketStats(where?: SQL) {
+// Ticket counts for one service: rental (default) or leasing.
+export async function ticketStats(service: "rental" | "leasing" = "rental", where?: SQL) {
   const [r] = await db
     .select({
       issued: n(sql`count(*)`),
@@ -97,8 +98,7 @@ export async function ticketStats(where?: SQL) {
       inProgress: n(sql`count(*) filter (where ${serviceTickets.status} = 'in_progress')`),
     })
     .from(serviceTickets)
-    // Rental tickets only: leasing has its own summary on the Service Tickets page.
-    .where(and(eq(serviceTickets.service, "rental"), where));
+    .where(and(eq(serviceTickets.service, service), where));
   return r;
 }
 

@@ -14,8 +14,9 @@ const TZ = "Asia/Kolkata";
 const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
 // True when a timestamp falls on the given India-time calendar day.
 const onDay = (col: AnyColumn, day: string) => sql`(${col} at time zone 'Asia/Kolkata')::date = ${day}::date`;
-// The daily report covers rental service tickets (leasing has its own summary page).
+// Ticket figures are per service: rental (the main section) and leasing.
 const rentalTickets = sql`${serviceTickets.service} = 'rental'`;
+const leasingTickets = sql`${serviceTickets.service} = 'leasing'`;
 // Month of an expense, as on the Expenses page: its expense date, or the
 // India-time submission date when the form left the date out.
 const expenseDate = sql`coalesce(${expenses.expenseDate}, (${expenses.submittedAt} at time zone 'Asia/Kolkata')::date)`;
@@ -50,6 +51,32 @@ export type DailyReport = Awaited<ReturnType<typeof buildDailyReport>>;
 export async function buildDailyReport(day: string) {
   // Rental operations targets come from the Daily Target sheet, not the database.
   const targetsPromise = targetsSummaryFor(day);
+  // Leasing service tickets: the day's counts and the cities active that day.
+  const leasingPromise = Promise.all([
+    db
+      .select({
+        raised: n(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)})`),
+        resolved: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)})`),
+        openNow: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved')`),
+        olderThan3Days: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved' and ${serviceTickets.submittedAt} < now() - interval '3 days')`),
+        raisedMonth: n(sql`count(*) filter (where ${inMonthOf(serviceTickets.submittedAt, day)})`),
+        resolvedMonth: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${inMonthOf(serviceTickets.resolvedAt, day)})`),
+      })
+      .from(serviceTickets)
+      .where(leasingTickets),
+    db
+      .select({
+        city: sql<string>`coalesce(nullif(trim(${serviceTickets.cityText}), ''), 'Not given')`,
+        raised: n(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)})`),
+        resolved: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)})`),
+        open: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved')`),
+      })
+      .from(serviceTickets)
+      .where(leasingTickets)
+      .groupBy(sql`1`)
+      .having(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)}) > 0 or count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}) > 0`)
+      .orderBy(sql`2 desc`, sql`1`),
+  ]);
   const fromHub = alias(hubs, "from_hub");
   const toHub = alias(hubs, "to_hub");
   const toCity = alias(cities, "to_city");
@@ -262,6 +289,8 @@ export async function buildDailyReport(day: string) {
     getSettings(db, [SETTING_KEYS.vehicleSheetLastSync, SETTING_KEYS.ticketSheetLastSync, SETTING_KEYS.expenseSheetLastSync]),
   ]);
 
+  const leasing = await leasingPromise;
+
   const syncAt = (raw: string | null) => {
     try {
       const at = raw ? (JSON.parse(raw) as { finishedAt?: string; at?: string; startedAt?: string }) : null;
@@ -297,6 +326,7 @@ export async function buildDailyReport(day: string) {
       })),
     },
     tickets: { ...tk, resolvedEarlier: tk.resolved - tk.resolvedSameDay, cities: tkCities, resolvedList: tkResolved },
+    leasingTickets: { ...leasing[0][0], cities: leasing[1] },
     expenses: {
       ...ex,
       cities: exCities,
@@ -327,6 +357,8 @@ export async function dailyTrend(endDay: string, days = 14) {
     day: string;
     tickets_raised: number;
     tickets_resolved: number;
+    leasing_raised: number;
+    leasing_resolved: number;
     movements: number;
     movements_done: number;
     expenses: number;
@@ -335,6 +367,8 @@ export async function dailyTrend(endDay: string, days = 14) {
     select to_char(d, 'YYYY-MM-DD') as day,
       (select count(*) from ${serviceTickets} where ${rentalTickets} and ${local(serviceTickets.submittedAt)} = d::date)::int as tickets_raised,
       (select count(*) from ${serviceTickets} where ${rentalTickets} and ${serviceTickets.resolvedAt} is not null and ${local(serviceTickets.resolvedAt)} = d::date)::int as tickets_resolved,
+      (select count(*) from ${serviceTickets} where ${leasingTickets} and ${local(serviceTickets.submittedAt)} = d::date)::int as leasing_raised,
+      (select count(*) from ${serviceTickets} where ${leasingTickets} and ${serviceTickets.resolvedAt} is not null and ${local(serviceTickets.resolvedAt)} = d::date)::int as leasing_resolved,
       (select count(*) from ${vehicleMovements} where ${local(vehicleMovements.createdAt)} = d::date)::int as movements,
       (select count(*) from ${vehicleMovements} where ${vehicleMovements.arrivedAt} is not null and ${local(vehicleMovements.arrivedAt)} = d::date)::int as movements_done,
       (select count(*) from ${expenses} where ${local(expenses.submittedAt)} = d::date)::int as expenses,
@@ -346,6 +380,8 @@ export async function dailyTrend(endDay: string, days = 14) {
     day: r.day,
     ticketsRaised: Number(r.tickets_raised),
     ticketsResolved: Number(r.tickets_resolved),
+    leasingRaised: Number(r.leasing_raised),
+    leasingResolved: Number(r.leasing_resolved),
     movements: Number(r.movements),
     movementsDone: Number(r.movements_done),
     expenses: Number(r.expenses),

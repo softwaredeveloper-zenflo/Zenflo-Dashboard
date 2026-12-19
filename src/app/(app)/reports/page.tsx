@@ -35,6 +35,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
   const [r, trend, config] = await Promise.all([buildDailyReport(day), dailyTrend(day, 14), admin ? getReportConfig() : null]);
   const f = r.fleet;
   const t = r.tickets;
+  const lt = r.leasingTickets;
   const m = r.movements;
   const x = r.expenses;
   const d = r.drivers;
@@ -225,7 +226,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
           scroll
         />
         <Section
-          title="Service tickets"
+          title="Service tickets · Rental"
           lines={[
             ["Raised on this day", num(t.raised)],
             ["Resolved on this day", `${num(t.resolved)} (${num(t.resolvedSameDay)} raised the same day, ${num(t.resolvedEarlier)} raised earlier)`],
@@ -235,6 +236,18 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
           head={["City", "Raised", "Resolved", "Still open"]}
           rows={t.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)])}
           empty="No tickets raised or resolved on this day."
+        />
+        <Section
+          title="Service tickets · Leasing"
+          lines={[
+            ["Raised on this day", num(lt.raised)],
+            ["Resolved on this day", num(lt.resolved)],
+            ["Open now", `${num(lt.openNow)} (${num(lt.olderThan3Days)} older than 3 days)`],
+            ["This month to date", `${num(lt.raisedMonth)} raised, ${num(lt.resolvedMonth)} resolved`],
+          ]}
+          head={["City", "Raised", "Resolved", "Still open"]}
+          rows={lt.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)])}
+          empty="No leasing tickets raised or resolved on this day."
         />
         <Section
           title="Vehicle movements"
