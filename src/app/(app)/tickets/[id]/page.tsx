@@ -27,6 +27,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     .limit(1);
   if (!row) notFound();
   const t = row.t;
+  const leasing = t.service === "leasing";
 
   const history = await db
     .select({ h: serviceTicketHistory, by: users.fullName })
@@ -63,15 +64,16 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
               ["City", t.cityText],
               ["Hub", t.hubText],
               ["Ticket raise date", t.raiseDate ? formatDate(t.raiseDate) : null],
-              ["Vehicle status (as reported)", t.vehicleRunningStatus],
-              ["Vehicle unfit issue", t.issueTypes],
+              ["Service", t.service === "leasing" ? "Leasing" : "Rental"],
+              [leasing ? "Service type" : "Vehicle status (as reported)", t.vehicleRunningStatus],
+              [leasing ? "Type of work" : "Vehicle unfit issue", t.issueTypes],
               ["Issue description", t.issueDescription],
-              ["Raised by (TL)", t.tlName],
+              [leasing ? "Raised by (POC)" : "Raised by (TL)", t.tlName],
               ["Submitter email", t.submitterEmail],
               ["Driver partner", t.driverName],
-              ["Driver contact", t.driverContact],
+              [leasing ? "POC contact" : "Driver contact", t.driverContact],
               ["Assigned technician", t.technicianName],
-              ["Resolution notes", t.resolutionNotes],
+              [leasing ? "Remarks" : "Resolution notes", t.resolutionNotes],
               ["Resolved", t.resolvedAt ? formatDateTime(t.resolvedAt) : null],
               ["Form response reference", <span key="r" className="break-all font-mono text-xs">{t.sourceRef}</span>],
             ]}

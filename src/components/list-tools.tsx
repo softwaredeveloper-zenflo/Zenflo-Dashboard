@@ -79,14 +79,20 @@ export function FilterSelect({
   );
 }
 
-export function FilterBar({ basePath, children }: { basePath: string; children: React.ReactNode }) {
+// keep: params that stay set through Apply and Clear (e.g. which service).
+export function FilterBar({ basePath, keep, children }: { basePath: string; keep?: Record<string, string>; children: React.ReactNode }) {
+  const kept = Object.entries(keep ?? {}).filter(([, v]) => v);
+  const clearHref = kept.length ? `${basePath}?${new URLSearchParams(kept).toString()}` : basePath;
   return (
     <form method="get" action={basePath} className="flex flex-wrap items-end gap-3 border-b border-border p-3">
+      {kept.map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       {children}
       <button type="submit" className={buttonVariants({ size: "sm" })}>
         Apply
       </button>
-      <Link href={basePath} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+      <Link href={clearHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>
         Clear
       </Link>
     </form>

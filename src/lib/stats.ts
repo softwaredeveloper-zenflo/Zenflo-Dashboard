@@ -97,7 +97,8 @@ export async function ticketStats(where?: SQL) {
       inProgress: n(sql`count(*) filter (where ${serviceTickets.status} = 'in_progress')`),
     })
     .from(serviceTickets)
-    .where(where);
+    // Rental tickets only: leasing has its own summary on the Service Tickets page.
+    .where(and(eq(serviceTickets.service, "rental"), where));
   return r;
 }
 
@@ -162,6 +163,7 @@ export async function attentionStats() {
       staleTickets: n(sql`count(*) filter (where ${serviceTickets.status} in ('open','in_progress') and ${serviceTickets.submittedAt} < now() - interval '7 days')`),
     })
     .from(serviceTickets)
-    .innerJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId));
+    .innerJoin(vehicles, eq(vehicles.id, serviceTickets.vehicleId))
+    .where(eq(serviceTickets.service, "rental"));
   return r;
 }

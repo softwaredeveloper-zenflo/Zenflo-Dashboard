@@ -297,6 +297,8 @@ export const serviceTickets = pgTable(
     ticketSeq: integer("ticket_seq").notNull().unique(),
     // Stable reference to the Google Form response; makes re-syncs idempotent.
     sourceRef: text("source_ref").notNull().unique(),
+    // rental (Service Request Form-Zenflo) or leasing (the leasing service form).
+    service: text("service").notNull().default("rental"),
     submittedAt: ts("submitted_at").notNull(),
     submitterEmail: text("submitter_email"),
     tlName: text("tl_name"),
@@ -321,6 +323,7 @@ export const serviceTickets = pgTable(
   },
   (t) => [
     index("tickets_status_idx").on(t.status, t.submittedAt),
+    index("tickets_service_idx").on(t.service, t.submittedAt),
     index("tickets_vehicle_idx").on(t.vehicleId),
     index("tickets_city_hub_idx").on(t.cityText, t.hubText),
   ],

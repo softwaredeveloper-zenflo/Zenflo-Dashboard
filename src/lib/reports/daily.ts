@@ -14,6 +14,8 @@ const TZ = "Asia/Kolkata";
 const n = (expr: SQL) => sql<number>`${expr}`.mapWith(Number);
 // True when a timestamp falls on the given India-time calendar day.
 const onDay = (col: AnyColumn, day: string) => sql`(${col} at time zone 'Asia/Kolkata')::date = ${day}::date`;
+// The daily report covers rental service tickets (leasing has its own summary page).
+const rentalTickets = sql`${serviceTickets.service} = 'rental'`;
 // Month of an expense, as on the Expenses page: its expense date, or the
 // India-time submission date when the form left the date out.
 const expenseDate = sql`coalesce(${expenses.expenseDate}, (${expenses.submittedAt} at time zone 'Asia/Kolkata')::date)`;
@@ -170,7 +172,8 @@ export async function buildDailyReport(day: string) {
         resolvedMonth: n(sql`count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${inMonthOf(serviceTickets.resolvedAt, day)})`),
         olderThan3Days: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved' and ${serviceTickets.submittedAt} < now() - interval '3 days')`),
       })
-      .from(serviceTickets),
+      .from(serviceTickets)
+      .where(rentalTickets),
     db
       .select({
         city: sql<string>`coalesce(nullif(trim(${serviceTickets.cityText}), ''), 'Not given')`,
@@ -179,6 +182,7 @@ export async function buildDailyReport(day: string) {
         open: n(sql`count(*) filter (where ${serviceTickets.status} <> 'resolved')`),
       })
       .from(serviceTickets)
+      .where(rentalTickets)
       .groupBy(sql`1`)
       .having(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)}) > 0 or count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}) > 0`)
       .orderBy(sql`2 desc`, sql`1`),
@@ -197,7 +201,7 @@ export async function buildDailyReport(day: string) {
         daysOpen: n(sql`greatest(0, (${serviceTickets.resolvedAt} at time zone 'Asia/Kolkata')::date - (${serviceTickets.submittedAt} at time zone 'Asia/Kolkata')::date)`),
       })
       .from(serviceTickets)
-      .where(sql`${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}`)
+      .where(sql`${rentalTickets} and ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}`)
       .orderBy(serviceTickets.submittedAt)
       .limit(200),
     // Expenses.
@@ -329,8 +333,8 @@ export async function dailyTrend(endDay: string, days = 14) {
     expense_amount: string;
   }>(sql`
     select to_char(d, 'YYYY-MM-DD') as day,
-      (select count(*) from ${serviceTickets} where ${local(serviceTickets.submittedAt)} = d::date)::int as tickets_raised,
-      (select count(*) from ${serviceTickets} where ${serviceTickets.resolvedAt} is not null and ${local(serviceTickets.resolvedAt)} = d::date)::int as tickets_resolved,
+      (select count(*) from ${serviceTickets} where ${rentalTickets} and ${local(serviceTickets.submittedAt)} = d::date)::int as tickets_raised,
+      (select count(*) from ${serviceTickets} where ${rentalTickets} and ${serviceTickets.resolvedAt} is not null and ${local(serviceTickets.resolvedAt)} = d::date)::int as tickets_resolved,
       (select count(*) from ${vehicleMovements} where ${local(vehicleMovements.createdAt)} = d::date)::int as movements,
       (select count(*) from ${vehicleMovements} where ${vehicleMovements.arrivedAt} is not null and ${local(vehicleMovements.arrivedAt)} = d::date)::int as movements_done,
       (select count(*) from ${expenses} where ${local(expenses.submittedAt)} = d::date)::int as expenses,

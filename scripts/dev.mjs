@@ -136,6 +136,7 @@ async function runSync(label, path, envKey) {
 async function sheetSync() {
   await runSync("Vehicle sheet", "/api/cron/vehicle-sync", "GOOGLE_SHEET_ID");
   await runSync("Ticket form", "/api/cron/ticket-sync", "TICKETS_SHEET_ID");
+  await runSync("Leasing ticket form", "/api/cron/leasing-ticket-sync", "LEASING_TICKETS_SHEET_ID");
   await runSync("Expense form", "/api/cron/expense-sync", "EXPENSES_SHEET_ID");
 }
 

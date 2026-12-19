@@ -1,6 +1,6 @@
 import { and, eq, gte, ilike, isNull, lt, or, type SQL, inArray } from "drizzle-orm";
 import { serviceTickets, vehicles } from "@/db/schema";
-import { CATEGORIES, TICKET_STATUSES, pick } from "@/lib/constants";
+import { CATEGORIES, TICKET_SERVICES, TICKET_STATUSES, pick } from "@/lib/constants";
 import { first } from "@/lib/utils";
 
 type Params = Record<string, string | string[] | undefined>;
@@ -10,7 +10,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // download. Queries using them must left-join vehicles (category filter).
 // where: all filters. statsWhere: all except status (the stat cards).
 export function ticketFilters(sp: Params) {
+  // Rental unless the URL asks for leasing; kept empty for rental so links stay short.
+  const service = pick(first(sp.service), TICKET_SERVICES) ?? "rental";
   const f = {
+    service: service === "rental" ? "" : service,
     q: first(sp.q),
     status: first(sp.status),
     city: first(sp.city),
@@ -24,7 +27,7 @@ export function ticketFilters(sp: Params) {
     rto: first(sp.rto),
   };
 
-  const others: SQL[] = [];
+  const others: SQL[] = [eq(serviceTickets.service, service)];
   const status = pick(f.status, TICKET_STATUSES);
   if (f.city) others.push(eq(serviceTickets.cityText, f.city));
   if (f.hub) others.push(eq(serviceTickets.hubText, f.hub));
@@ -59,6 +62,8 @@ export function ticketFilters(sp: Params) {
   if (DATE.test(f.rto)) others.push(lt(serviceTickets.resolvedAt, new Date(dayStart(f.rto).getTime() + 86400000)));
   const byResolved = DATE.test(f.rfrom) || DATE.test(f.rto);
 
+  // The service split is always on, so it does not count as a filter.
+  const narrowed = others.length > 1 || !!status;
   const conds = status
     ? [
         // "Open" covers in-progress tickets too (the screens show one Open count).
@@ -68,9 +73,10 @@ export function ticketFilters(sp: Params) {
     : others;
   return {
     f,
-    where: conds.length ? and(...conds) : undefined,
-    statsWhere: others.length ? and(...others) : undefined,
-    filtered: conds.length > 0,
+    service,
+    where: and(...conds),
+    statsWhere: and(...others),
+    filtered: narrowed,
     // List newest-resolved first when filtering by resolved date.
     byResolved,
   };

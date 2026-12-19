@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { authorize, authorizeAdmin } from "@/lib/auth";
 import { syncFormResponse } from "@/lib/tickets/ingest";
 import { syncTicketsFromSheet } from "@/lib/tickets/sheet-sync";
+import { syncLeasingTicketsFromSheet } from "@/lib/tickets/leasing-sync";
 import type { RawTicketRow } from "@/lib/tickets/normalize";
 import { emptyToNull } from "@/lib/utils";
 import { ticketUpdateSchema } from "@/lib/validation";
@@ -74,6 +75,16 @@ export async function retryTicketSync(fd: FormData): Promise<ActionResult> {
     revalidatePath("/tickets");
     if (!outcome.ok) throw new AppError(`Retry failed: ${outcome.error}`);
     return { ok: true, message: `Ticket ${outcome.result.ticketNo} ${outcome.result.status === "created" ? "created" : "already existed"}.` };
+  });
+}
+
+// "Sync now" for the leasing service form sheet (leasing ticket list).
+export async function syncLeasingSheetNow(): Promise<ActionResult> {
+  return run(async () => {
+    await authorize("tickets", "view");
+    const result = await syncLeasingTicketsFromSheet({ trigger: "manual" });
+    revalidatePath("/tickets");
+    return { ok: true, data: result };
   });
 }
 

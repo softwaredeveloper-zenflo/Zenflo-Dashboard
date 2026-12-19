@@ -77,6 +77,11 @@ export const MOVEMENT_STATUS_LABEL: Record<MovementStatus, string> = {
   completed: "Completed",
 };
 
+// Which service a ticket belongs to: the rental fleet form or the leasing form.
+export const TICKET_SERVICES = ["rental", "leasing"] as const;
+export type TicketService = (typeof TICKET_SERVICES)[number];
+export const TICKET_SERVICE_LABEL: Record<TicketService, string> = { rental: "Rental", leasing: "Leasing" };
+
 export const TICKET_STATUSES = ["open", "in_progress", "resolved"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {
@@ -122,6 +127,7 @@ export const SETTING_KEYS = {
   serviceManagerEmail: "service_manager_email",
   vehicleSheetLastSync: "vehicle_sheet_last_sync",
   ticketSheetLastSync: "ticket_sheet_last_sync",
+  leasingTicketSheetLastSync: "leasing_ticket_sheet_last_sync",
   expenseSheetLastSync: "expense_sheet_last_sync",
   expenseApproverUserId: "expense_approver_user_id",
   expenseApproverEmail: "expense_approver_email",
