@@ -86,6 +86,27 @@ export default async function DriverDetailPage({ params }: { params: Promise<{ i
                 ),
               ],
               ["Notes", d.notes],
+              ["Date of joining", d.joinedOn ? formatDate(d.joinedOn) : null],
+              ["Father's name", d.fatherName],
+              ["Marital status", d.maritalStatus],
+              ["Children", d.children],
+              ["Home city", d.homeCity],
+              // Only the last 4 characters of ID numbers are shown.
+              ["Aadhaar", masked(d.aadhaarNo)],
+              ["PAN", masked(d.panNo)],
+              ["Reference", d.reference],
+              ["Loan", d.loan],
+              [
+                "Documents",
+                d.documentsUrl && /^https:\/\//.test(d.documentsUrl) ? (
+                  <a key="doc" href={d.documentsUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                    Open documents folder
+                  </a>
+                ) : (
+                  d.documentsUrl
+                ),
+              ],
+              ["Source", d.fromSheet ? "Driver sheet (kept in step by the sync)" : "Added in the platform"],
             ]}
           />
         </CardContent>
@@ -192,4 +213,11 @@ export default async function DriverDetailPage({ params }: { params: Promise<{ i
       </Card>
     </div>
   );
+}
+
+// "123412341234" -> "XXXX XXXX 1234".
+function masked(v: string | null): string | null {
+  if (!v) return null;
+  const t = v.replace(/\s+/g, "");
+  return t.length <= 4 ? t : `${"X".repeat(t.length - 4).replace(/(.{4})/g, "$1 ").trim()} ${t.slice(-4)}`;
 }

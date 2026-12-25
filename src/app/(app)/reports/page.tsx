@@ -4,7 +4,6 @@ import { sendDailyReportNow, sendDailyReportToMe } from "@/actions/reports";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ReportTrend } from "@/components/report-trend";
 import { TargetsReport } from "@/components/targets-report";
-import { StatCard } from "@/components/stat-card";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
@@ -12,8 +11,9 @@ import { requirePage } from "@/lib/auth";
 import { DownloadButton } from "@/components/download-button";
 import { can } from "@/lib/permissions";
 import { buildDailyReport, dailyTrend, dayLabel, istDay, istTime, isValidDay, type DailyReport } from "@/lib/reports/daily";
-import { getReportConfig } from "@/lib/reports/send";
-import { first, formatDate, formatDateTime, type SearchParams } from "@/lib/utils";
+import { getReportConfig, snapshotParts } from "@/lib/reports/send";
+import { HIGHLIGHT, noteParts } from "@/lib/email/template";
+import { cn, first, formatDate, formatDateTime, type SearchParams } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +25,15 @@ const shiftDay = (day: string, by: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+// Box colours for the snapshot: [top border, figure].
+const KPI_TONE = {
+  teal: ["border-t-teal-600", "text-teal-700"],
+  green: ["border-t-green-600", "text-green-700"],
+  red: ["border-t-red-500", "text-red-700"],
+  amber: ["border-t-amber-500", "text-amber-700"],
+  slate: ["border-t-slate-700", "text-slate-800"],
+} as const;
+
 export default async function ReportsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requirePage("reports");
   const today = istDay();
@@ -33,6 +42,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
   const admin = user.role === "admin";
 
   const [r, trend, config] = await Promise.all([buildDailyReport(day), dailyTrend(day, 14), admin ? getReportConfig() : null]);
+  const snap = snapshotParts(r);
   const f = r.fleet;
   const t = r.tickets;
   const lt = r.leasingTickets;
@@ -48,7 +58,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
     <div className="space-y-6">
       <PageHeader
         title="Reports & Analytics"
-        description={`Daily report for ${dayLabel(day)}${r.isToday ? `, as of ${istTime()} IST` : ""}. The same report is emailed to the team every evening.`}
+        description={`Daily report for ${dayLabel(day)}${r.isToday ? `, as of ${istTime()} IST` : ""}. The Daily Business Snapshot below is what the team gets by email.`}
       >
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/reports?day=${shiftDay(day, -1)}`} className={buttonVariants({ variant: "outline", size: "icon" })} aria-label="Previous day" title="Previous day">
@@ -116,51 +126,54 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
         </CardContent>
       </Card>
 
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <StatCard
-          title="Vehicles deployed"
-          total={f.deployed}
-          accent="border-t-teal-600"
-          note={`${f.utilisation}% of ${num(f.total)} vehicles${r.isToday ? "" : " (as of now)"}`}
-          breakdown={[
-            { label: "Renting", value: f.deployedRenting, href: "/vehicles?deployment=deployed&model=renting", barClass: "bg-sky-500" },
-            { label: "Leasing", value: f.deployedLeasing, href: "/vehicles?deployment=deployed&model=leasing", barClass: "bg-violet-500" },
-          ]}
-        />
-        <StatCard
-          title="Vehicles idle"
-          total={f.idle}
-          accent="border-t-red-500"
-          note={r.isToday ? undefined : "As of now"}
-          breakdown={[
-            { label: "Fit", value: f.idleFit, href: "/vehicles?deployment=idle&condition=fit", barClass: "bg-emerald-500" },
-            { label: "Unfit", value: f.idleUnfit, href: "/vehicles?deployment=idle&condition=unfit", barClass: "bg-red-500" },
-          ]}
-        />
-        <StatCard title="Active drivers" total={d.active} accent="border-t-slate-700" href="/drivers" note={`${num(d.onVehicleNow)} on a vehicle now · ${num(d.inactive)} inactive`} />
-        <StatCard
-          title="Service tickets raised"
-          total={t.raised}
-          accent="border-t-amber-500"
-          href="/tickets"
-          note={`${num(t.resolved)} resolved on this day (${num(t.resolvedEarlier)} from earlier days) · ${num(t.openNow + t.inProgressNow)} open now`}
-        />
-        <StatCard
-          title="Movements requested"
-          total={m.requested}
-          accent="border-t-indigo-500"
-          href="/movements"
-          note={`${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval now`}
-        />
-        <StatCard
-          title="Expenses submitted"
-          total={Math.round(x.submittedAmount)}
-          display={rupees(x.submittedAmount)}
-          accent="border-t-emerald-600"
-          href="/expenses"
-          note={`${num(x.submitted)} expense(s) · ${rupees(x.monthAmount)} this month`}
-        />
+      {/* Daily Business Snapshot: the same boxes and sections as the daily email. */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold">Daily Business Snapshot</h2>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {snap.kpis.map((k) => (
+            <Card key={k.label} className={cn("border-t-4", KPI_TONE[k.tone ?? "teal"][0])}>
+              <CardContent className="px-4 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k.label}</p>
+                <div className="flex items-end justify-between gap-3">
+                  <p className={cn("text-2xl font-bold tabular-nums", KPI_TONE[k.tone ?? "teal"][1])}>{k.value}</p>
+                  {k.aside ? (
+                    <div className="text-right">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{k.aside.label}</p>
+                      <p className={cn("text-lg font-bold tabular-nums", KPI_TONE[k.tone ?? "teal"][1])}>{k.aside.value}</p>
+                    </div>
+                  ) : null}
+                </div>
+                {k.note ? (
+                  <p className="text-sm text-muted-foreground">
+                    {noteParts(k.note).map((p, i) => (
+                      <span key={i}>
+                        {i ? " · " : ""}
+                        <span className={cn("whitespace-nowrap", p.color && "font-semibold")} style={p.color ? { color: p.color } : undefined}>
+                          {p.text}
+                        </span>
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        {snap.sections
+          .filter((sec) => sec.highlight)
+          .map((sec) => (
+            <Projected key={sec.title} title={sec.title} figures={sec.rows ?? []} note={sec.note} subs={sec.subs} red={sec.highlight === "red"} />
+          ))}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {snap.sections
+            .filter((sec) => !sec.highlight)
+            .map((sec) => (
+              <Section key={sec.title} title={sec.title} lines={sec.rows ?? []} head={sec.table?.head ?? []} rows={sec.table?.rows ?? []} note={sec.note} empty="" />
+            ))}
+        </div>
       </section>
+
+      <h2 className="pt-2 text-lg font-semibold">More detail</h2>
 
       {r.targets ? <TargetsReport tg={r.targets} /> : null}
 
@@ -463,6 +476,7 @@ function Section({
   rows,
   empty,
   scroll,
+  note,
 }: {
   title: string;
   lines: [string, string][];
@@ -470,6 +484,7 @@ function Section({
   rows: string[][];
   empty?: string;
   scroll?: boolean;
+  note?: string;
 }) {
   return (
     <Card>
@@ -509,11 +524,39 @@ function Section({
             </tbody>
           </Table>
         </div>
-      ) : (
+      ) : empty === "" ? null : (
         <CardContent>
           <p className="text-sm text-muted-foreground">{empty ?? "Nothing to show."}</p>
         </CardContent>
       )}
+      {note ? <p className="px-6 pb-4 pt-2 text-xs text-muted-foreground">{note}</p> : null}
     </Card>
+  );
+}
+
+// Projected revenue: one long card in the Zenflo logo colours. Title on the
+// left, the figures side by side.
+function Projected({ title, figures, note, subs, red }: { title: string; figures: [string, string][]; note?: string; subs?: (string | null)[]; red?: boolean }) {
+  const [name, month] = title.split(" · ");
+  const c = HIGHLIGHT[red ? "red" : "green"];
+  return (
+    <div className="rounded-lg border-l-[6px] px-5 py-4 text-white shadow-sm" style={{ backgroundColor: c.bg, borderLeftColor: c.edge }}>
+      <div className="flex flex-col gap-3 md:flex-row md:items-center">
+        <div className="md:w-52 md:shrink-0">
+          <p className="text-xs font-medium uppercase tracking-wide" style={{ color: c.soft }}>{name}</p>
+          {month ? <p className={cn("whitespace-nowrap font-semibold", red ? "text-2xl" : "text-lg")} style={{ color: c.accent }}>{month}</p> : null}
+        </div>
+        <div className="grid flex-1 divide-x divide-white/15" style={{ gridTemplateColumns: `repeat(${Math.max(figures.length, 1)}, minmax(0, 1fr))` }}>
+          {figures.map(([label, value], i) => (
+            <div key={label} className="px-4 text-center">
+              <p className="text-xs font-medium uppercase tracking-wide" style={{ color: c.soft }}>{label}</p>
+              <p className="text-2xl font-bold tabular-nums" style={{ color: i === figures.length - 1 ? c.accent : "#ffffff" }}>{value}</p>
+              {subs?.[i] ? <p className="whitespace-nowrap text-xs" style={{ color: c.soft }}>{subs[i]}</p> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+      {note ? <p className="mt-2 text-xs" style={{ color: c.soft }}>{note}</p> : null}
+    </div>
   );
 }

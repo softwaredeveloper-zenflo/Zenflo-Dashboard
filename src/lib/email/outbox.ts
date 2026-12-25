@@ -70,10 +70,10 @@ export async function sendOne(id: string): Promise<boolean> {
   if (!row) return false;
 
   try {
-    const email = React.createElement(NotificationEmail, row.payload as EmailPayload);
-    const providerId = smtpConfigured()
-      ? await sendViaSmtp({ to: row.toEmail, subject: row.subject, email, ref: row.eventKey })
-      : await sendViaResend({ to: row.toEmail, subject: row.subject, email, ref: row.eventKey });
+    const payload = row.payload as EmailPayload;
+    const email = React.createElement(NotificationEmail, payload);
+    const out = { to: row.toEmail, subject: row.subject, email, ref: row.eventKey, fromName: payload.fromName };
+    const providerId = smtpConfigured() ? await sendViaSmtp(out) : await sendViaResend(out);
     await db
       .update(emailOutbox)
       .set({ status: "sent", sentAt: new Date(), providerId, lastError: null, updatedAt: new Date() })
@@ -93,7 +93,14 @@ export async function sendOne(id: string): Promise<boolean> {
 // (sends from the company's own Google mailbox; no extra DNS setup needed).
 // Otherwise Resend, which needs a verified sending domain.
 
-type Outgoing = { to: string; subject: string; email: React.ReactElement; ref: string };
+type Outgoing = { to: string; subject: string; email: React.ReactElement; ref: string; fromName?: string };
+
+// Same sending address, shown under another name (e.g. "Zenflo Daily Report").
+function withName(from: string, name?: string): string {
+  if (!name) return from;
+  const address = from.match(/<([^>]+)>/)?.[1] ?? from.trim();
+  return `${name} <${address}>`;
+}
 
 function smtpConfigured() {
   return !!(process.env.SMTP_USER && process.env.SMTP_PASSWORD);
@@ -110,9 +117,9 @@ function smtp(): Transporter {
   return transport;
 }
 
-async function sendViaSmtp({ to, subject, email, ref }: Outgoing): Promise<string | null> {
+async function sendViaSmtp({ to, subject, email, ref, fromName }: Outgoing): Promise<string | null> {
   // Gmail only sends as the signed-in mailbox (or its aliases).
-  const from = process.env.SMTP_FROM || `Zenflo Platform <${process.env.SMTP_USER}>`;
+  const from = withName(process.env.SMTP_FROM || `Zenflo Platform <${process.env.SMTP_USER}>`, fromName);
   const [html, text] = await Promise.all([render(email), render(email, { plainText: true })]);
   const info = await smtp().sendMail({
     from,
@@ -126,13 +133,13 @@ async function sendViaSmtp({ to, subject, email, ref }: Outgoing): Promise<strin
   return info.messageId ?? null;
 }
 
-async function sendViaResend({ to, subject, email, ref }: Outgoing): Promise<string | null> {
+async function sendViaResend({ to, subject, email, ref, fromName }: Outgoing): Promise<string | null> {
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
     throw new Error("Email is not configured: set SMTP_USER + SMTP_PASSWORD (Gmail) or RESEND_API_KEY + EMAIL_FROM.");
   }
   const resend = new Resend(process.env.RESEND_API_KEY);
   const { data, error } = await resend.emails.send({
-    from: process.env.EMAIL_FROM,
+    from: withName(process.env.EMAIL_FROM, fromName),
     to,
     subject,
     react: email,

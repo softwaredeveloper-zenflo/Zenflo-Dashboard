@@ -4,12 +4,23 @@ import { LOGO_CID } from "./logo";
 
 // One layout for every notification; the outbox row stores this payload.
 // Written with createElement (no JSX) so the seed scripts can load it too.
-export type EmailKpi = { label: string; value: string; note?: string; tone?: "teal" | "red" | "amber" | "green" | "slate" };
+export type EmailKpi = {
+  label: string;
+  value: string;
+  note?: string;
+  tone?: "teal" | "red" | "amber" | "green" | "slate";
+  // A second figure shown on the right of the box (e.g. utilization).
+  aside?: { label: string; value: string };
+};
 export type EmailSection = {
   title: string;
   rows?: [label: string, value: string][];
   table?: { head: string[]; rows: string[][] };
   note?: string;
+  // Shown as one long card: true = Zenflo logo green, "red" = dark red.
+  highlight?: true | "red";
+  // Long cards only: a small line under each figure (same order as rows).
+  subs?: (string | null)[];
 };
 export type EmailPayload = {
   title: string;
@@ -22,13 +33,25 @@ export type EmailPayload = {
   sections?: EmailSection[];
   footer?: string;
   wide?: boolean;
+  // Headline boxes per row (default 3).
+  kpiColumns?: number;
+  // Sender name shown in the inbox (default "Zenflo Platform").
+  fromName?: string;
 };
+
+// Box notes are "A · B · C"; the Leasing part is shown in green, Rental in red.
+export const NOTE_COLOR = { leasing: "#15803d", rental: "#b91c1c" } as const;
+export function noteParts(note: string): { text: string; color?: string }[] {
+  return note.split(" · ").map((text) => ({
+    text,
+    color: /^leasing\b/i.test(text) ? NOTE_COLOR.leasing : /^rental\b/i.test(text) ? NOTE_COLOR.rental : undefined,
+  }));
+}
 
 const TONE: Record<NonNullable<EmailKpi["tone"]>, string> = { teal: "#0f766e", red: "#b91c1c", amber: "#b45309", green: "#15803d", slate: "#334155" };
 const cell = { fontSize: 13, padding: "6px 8px", borderBottom: "1px solid #e2e8f0", color: "#0f172a" } as const;
 
-function Kpis({ kpis }: { kpis: EmailKpi[] }) {
-  const perRow = 3;
+function Kpis({ kpis, perRow = 3 }: { kpis: EmailKpi[]; perRow?: number }) {
   const lines: EmailKpi[][] = [];
   for (let i = 0; i < kpis.length; i += perRow) lines.push(kpis.slice(i, i + perRow));
   return h(
@@ -50,8 +73,37 @@ function Kpis({ kpis }: { kpis: EmailKpi[] }) {
                 style: { backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderTop: `3px solid ${TONE[k.tone ?? "teal"]}`, borderRadius: 6, padding: "10px 12px", verticalAlign: "top" },
               },
               h("div", { style: { fontSize: 11, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.4 } }, k.label),
-              h("div", { style: { fontSize: 22, fontWeight: 700, color: TONE[k.tone ?? "teal"], margin: "2px 0" } }, k.value),
-              k.note ? h("div", { style: { fontSize: 12, color: "#475569" } }, k.note) : null,
+              k.aside
+                ? h(
+                    "table",
+                    { width: "100%", cellPadding: 0, cellSpacing: 0, role: "presentation", style: { borderCollapse: "collapse" } },
+                    h(
+                      "tbody",
+                      null,
+                      h(
+                        "tr",
+                        null,
+                        h("td", { style: { fontSize: 22, fontWeight: 700, color: TONE[k.tone ?? "teal"], padding: "2px 0" } }, k.value),
+                        h(
+                          "td",
+                          { align: "right", style: { verticalAlign: "bottom" } },
+                          h("div", { style: { fontSize: 10, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.4 } }, k.aside.label),
+                          h("div", { style: { fontSize: 18, fontWeight: 700, color: TONE[k.tone ?? "teal"] } }, k.aside.value),
+                        ),
+                      ),
+                    ),
+                  )
+                : h("div", { style: { fontSize: 22, fontWeight: 700, color: TONE[k.tone ?? "teal"], margin: "2px 0" } }, k.value),
+              k.note
+                ? h(
+                    "div",
+                    { style: { fontSize: 12, color: "#475569" } },
+                    ...noteParts(k.note).flatMap((p, i) => [
+                      i ? " · " : "",
+                      h("span", { key: i, style: p.color ? { color: p.color, fontWeight: 600, whiteSpace: "nowrap" } : { whiteSpace: "nowrap" } }, p.text),
+                    ]),
+                  )
+                : null,
             ),
           ),
         ),
@@ -60,7 +112,66 @@ function Kpis({ kpis }: { kpis: EmailKpi[] }) {
   );
 }
 
+// Colours of the long cards: background, left border, dividers, small text, accent.
+export const HIGHLIGHT = {
+  green: { bg: "#0d3320", edge: "#3bc15d", line: "#1f5a37", soft: "#a7e8b8", accent: "#5fd67f" },
+  red: { bg: "#450a0a", edge: "#ef4444", line: "#7f1d1d", soft: "#fecaca", accent: "#fca5a5" },
+} as const;
+
+// One long card (Zenflo logo green, or red): title on the left, figures side by side.
+function HighlightBlock({ section }: { section: EmailSection }) {
+  const [name, month] = section.title.split(" · ");
+  const figs = section.rows ?? [];
+  const c = HIGHLIGHT[section.highlight === "red" ? "red" : "green"];
+  const small = { fontSize: 11, color: c.soft, textTransform: "uppercase", letterSpacing: 0.4, whiteSpace: "nowrap" } as const;
+  return h(
+    "table",
+    { width: "100%", cellPadding: 0, cellSpacing: 0, role: "presentation", style: { borderCollapse: "collapse", margin: "18px 0 0", backgroundColor: c.bg, borderRadius: 8, borderLeft: `5px solid ${c.edge}` } },
+    h(
+      "tbody",
+      null,
+      h(
+        "tr",
+        null,
+        h(
+          "td",
+          { style: { padding: "14px 16px" } },
+          h(
+            "table",
+            { width: "100%", cellPadding: 0, cellSpacing: 0, role: "presentation", style: { borderCollapse: "collapse" } },
+            h(
+              "tbody",
+              null,
+              h(
+                "tr",
+                null,
+                h(
+                  "td",
+                  { width: "28%", style: { verticalAlign: "middle", paddingRight: 8 } },
+                  h("div", { style: small }, name),
+                  month ? h("div", { style: { fontSize: section.highlight === "red" ? 22 : 16, fontWeight: 700, color: c.accent, whiteSpace: "nowrap" } }, month) : null,
+                ),
+                ...figs.map(([label, value], i) =>
+                  h(
+                    "td",
+                    { key: label, align: "center", width: `${Math.floor(72 / figs.length)}%`, style: { verticalAlign: "middle", padding: "0 6px", borderLeft: `1px solid ${c.line}` } },
+                    h("div", { style: small }, label),
+                    h("div", { style: { fontSize: 22, fontWeight: 700, color: i === figs.length - 1 ? c.accent : "#ffffff", margin: "2px 0 0" } }, value),
+                    section.subs?.[i] ? h("div", { style: { fontSize: 11, color: c.soft, whiteSpace: "nowrap" } }, section.subs[i]) : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          section.note ? h("div", { style: { fontSize: 12, color: c.soft, margin: "8px 0 0" } }, section.note) : null,
+        ),
+      ),
+    ),
+  );
+}
+
 function SectionBlock({ section }: { section: EmailSection }) {
+  if (section.highlight) return h(HighlightBlock, { section });
   return h(
     Section,
     { style: { margin: "18px 0 0" } },
@@ -98,7 +209,7 @@ function SectionBlock({ section }: { section: EmailSection }) {
 
 const h = React.createElement;
 
-export function NotificationEmail({ title, intro, rows, linkUrl, linkLabel, kpis, sections, footer, wide }: EmailPayload) {
+export function NotificationEmail({ title, intro, rows, linkUrl, linkLabel, kpis, sections, footer, wide, kpiColumns }: EmailPayload) {
   return h(
     Html,
     null,
@@ -126,7 +237,7 @@ export function NotificationEmail({ title, intro, rows, linkUrl, linkLabel, kpis
             ),
           ),
         ),
-        kpis?.length ? h(Kpis, { kpis }) : null,
+        kpis?.length ? h(Kpis, { kpis, perRow: kpiColumns }) : null,
         ...(sections ?? []).map((section) => h(SectionBlock, { key: section.title, section })),
         h(
           Section,

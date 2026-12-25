@@ -129,6 +129,7 @@ export const SETTING_KEYS = {
   ticketSheetLastSync: "ticket_sheet_last_sync",
   leasingTicketSheetLastSync: "leasing_ticket_sheet_last_sync",
   expenseSheetLastSync: "expense_sheet_last_sync",
+  driverSheetLastSync: "driver_sheet_last_sync",
   expenseApproverUserId: "expense_approver_user_id",
   expenseApproverEmail: "expense_approver_email",
   dailyReportRecipients: "daily_report_recipients", // JSON: { name, role, email }[]
@@ -152,3 +153,16 @@ export function pick<T extends string>(value: unknown, list: readonly T[]): T | 
 export const RENTAL_3W_DRIVERS_DEFAULT = 300;
 // Same for rental 2W drivers, while the platform has no active 2W drivers.
 export const RENTAL_2W_DRIVERS_DEFAULT = 10;
+
+// Leasing revenue for the daily snapshot: every running leased vehicle earns
+// this much a month, counted per day as a 30-day month.
+export const LEASE_RENT_PER_MONTH = 11200;
+export const LEASE_DAYS_PER_MONTH = 30;
+// Cities with rental vehicles on record but no rental operation: left out of
+// the daily snapshot's rental figures.
+export const RENTAL_SNAPSHOT_EXCLUDED_CITIES = ["Mumbai", "Pune", "Manesar"];
+// Projected revenue on the daily snapshot: target fleet on the road for the
+// month. Leasing earns the monthly lease; rental earns rent for 26 working days.
+export const LEASING_TARGET_VEHICLES = 850;
+export const RENTAL_TARGET_VEHICLES = 350;
+export const RENTAL_WORKING_DAYS = 26;

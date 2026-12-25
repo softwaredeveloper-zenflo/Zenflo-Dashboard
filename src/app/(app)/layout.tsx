@@ -34,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // check again on the server; this is presentation, not the security boundary.
   const nav: NavItem[] = [];
   // Sub-pages sit under their parent (Assignment under Vehicles, Approval under
-  // Movement, Daily Targets under Reports). Without access to the parent, a
+  // Movement, Unfit → Fit under Service Tickets, Daily Targets under Reports). Without access to the parent, a
   // sub-page is listed on its own instead.
   const group = (parent: NavItem | null, kids: (NavItem | null)[]) => {
     const children = kids.filter((k): k is NavItem => k !== null);
@@ -49,7 +49,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   group(can(user, "movements", "view") ? { key: "movements", label: "Vehicle Movement", href: "/movements" } : null, [
     showApprovals ? { key: "approvals", label: "Movement Approval", href: "/approvals", badge: pending } : null,
   ]);
-  if (can(user, "tickets", "view")) nav.push({ key: "tickets", label: "Service Tickets", href: "/tickets" });
+  group(can(user, "tickets", "view") ? { key: "tickets", label: "Service Tickets", href: "/tickets" } : null, [
+    can(user, "tickets", "view") ? { key: "fitness", label: "Unfit → Fit", href: "/fitness" } : null,
+  ]);
   if (can(user, "expenses", "view") || user.isExpenseApprover) nav.push({ key: "expenses", label: "Expense Management", href: "/expenses", badge: pendingExpenses });
   group(can(user, "reports", "view") ? { key: "reports", label: "Reports & Analytics", href: "/reports" } : null, [
     can(user, "targets", "view") ? { key: "targets", label: "Daily Targets", href: "/targets" } : null,

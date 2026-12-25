@@ -3,6 +3,7 @@ import { ArrowRight, CalendarDays, ClipboardList, MapPin, Warehouse } from "luci
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DownloadButton } from "@/components/download-button";
+import { TicketSwitch } from "@/components/ticket-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, PageHeader, Table, Td, Th } from "@/components/ui/card";
 import { BrandMark } from "@/components/brand-logo";
@@ -84,19 +85,7 @@ export default async function TicketsSummaryPage({ searchParams }: { searchParam
     <div className="space-y-3">
       <PageHeader title="Service Tickets" description={`Summary of ${label.toLowerCase()} service tickets from the service request form. Open the full list for every ticket's details.`}>
         {/* Rental / Leasing switch, next to the download. */}
-        <div className="inline-flex rounded-lg border border-border bg-white/70 p-0.5" role="tablist" aria-label="Service">
-          {TICKET_SERVICES.map((s) => (
-            <Link
-              key={s}
-              href={s === "rental" ? "/tickets" : `/tickets?service=${s}`}
-              role="tab"
-              aria-selected={s === service}
-              className={cn("rounded-md px-3.5 py-1.5 text-sm font-medium transition", s === service ? "bg-teal-700 text-white shadow-sm" : "text-muted-foreground hover:text-foreground")}
-            >
-              {TICKET_SERVICE_LABEL[s]}
-            </Link>
-          ))}
-        </div>
+        <TicketSwitch active={service} />
         {can(user, "tickets", "export") ? <DownloadButton href="/tickets/export" params={extra} /> : null}
         {user.role === "admin" ? (
           <Link href="/tickets/sync" className={buttonVariants({ variant: "outline" })}>

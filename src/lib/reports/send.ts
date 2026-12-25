@@ -5,9 +5,9 @@ import { db } from "@/db";
 import { getSettings, setSetting } from "@/lib/audit";
 import { DEFAULT_REPORT_TIME, REPORT_ROLES, SETTING_KEYS, type ReportRole } from "@/lib/constants";
 import { appUrl, enqueueEmail, flushOutbox } from "@/lib/email/outbox";
-import type { EmailPayload, EmailSection } from "@/lib/email/template";
+import type { EmailKpi, EmailPayload, EmailSection } from "@/lib/email/template";
 import { buildDailyReport, dayLabel, istDay, istTime, type DailyReport } from "./daily";
-import { noTargetNote } from "@/lib/targets/parse";
+import { BANGALORE_RENT, NCR_RENT } from "@/lib/targets/parse";
 
 export type ReportRecipient = { name: string; role: ReportRole; email: string };
 export type ReportConfig = { recipients: ReportRecipient[]; time: string; enabled: boolean; lastSent: LastSent | null };
@@ -49,115 +49,184 @@ const num = (v: number) => v.toLocaleString("en-IN");
 const rupees = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 const shortDay = (d: string) => new Date(`${d}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
-// The Daily Target sheet section (rental operations), when the sheet is set up.
-// Kept short: the headline figures and one row per city. Hubs, revenue per
-// city and fit/unfit splits stay on the Daily Targets page.
-function targetsSection(tg: NonNullable<DailyReport["targets"]>): EmailSection {
-  const lr = tg.lastResult;
-  const rows: [string, string][] = [[`Login target ${shortDay(tg.day)}`, tg.plan.target > 0 ? num(tg.plan.target) : noTargetNote(tg.day)]];
-  if (lr) {
-    rows.push([`Achieved ${shortDay(lr.day)}`, `${num(lr.achieved)} of ${num(lr.target)} (${lr.pct}%)`]);
-    rows.push([`Revenue ${shortDay(lr.day)}`, `${rupees(lr.actualRevenue)} of ${rupees(lr.targetRevenue)}`]);
-  }
-  if (tg.month.days) rows.push([`Month to date`, `${num(tg.month.achieved)} of ${num(tg.month.target)} logins (${tg.month.pct ?? 0}%)`]);
+// The "Daily Business Snapshot" (the format drawn up by the team): six headline
+// boxes, then leasing performance, rental performance, people and tickets.
+// Expenses, movements and the hub-wise targets stay on the Reports page.
+// Big amounts in lakhs / crores with two decimals, cut off (not rounded up):
+// ₹4,35,593 -> ₹4.35 L, ₹1,45,86,000 -> ₹1.45 Cr. Under a lakh: full rupees.
+export function lakhs(v: number): string {
+  const two = (x: number) => (Math.floor(x * 100) / 100).toFixed(2);
+  if (Math.abs(v) >= 1e7) return `₹${two(v / 1e7)} Cr`;
+  if (Math.abs(v) >= 1e5) return `₹${two(v / 1e5)} L`;
+  return rupees(v);
+}
+const pct = (done: number, of: number) => (of > 0 ? `${Math.round((done / of) * 100)}%` : "-");
+// Trial clients are called pilots.
+const clientName = (c: string) => c.replace(/^trial\b/i, "Pilot");
+
+// Shared by the email and the Reports page, so both always show the same.
+export function snapshotParts(r: DailyReport): { kpis: EmailKpi[]; sections: EmailSection[] } {
+  const s = r.snapshot;
+  const L = s.leasing;
+  const R = s.rental;
+  const P = s.projection;
+  const F = r.fitness;
+  const d = r.drivers;
+  const t = r.tickets;
+  const lt = r.leasingTickets;
+  const rentalDay = R.revenueDay ? shortDay(R.revenueDay) : null;
+  // Vehicles outside leasing / rental (no business model, or a city without rental).
+  const otherUnfit = r.fleet.unfit - s.repair;
+  const otherFit = r.fleet.total - s.total - otherUnfit;
+
   return {
-    title: "Daily targets",
-    rows,
-    table: {
-      head: ["City", `Target ${shortDay(tg.day)}`, ...(lr ? [`Achieved ${shortDay(lr.day)}`, "%"] : [])],
-      rows: tg.cities.map((c) => {
-        const last = lr?.cities.find((x) => x.city === c.city);
-        return [
-          c.city,
-          c.target > 0 ? num(c.target) : "Not set",
-          ...(lr ? [last?.achieved == null ? "-" : `${num(last.achieved)} / ${num(last.target)}`, last?.pct == null ? "-" : `${last.pct}%`] : []),
-        ];
-      }),
-    },
-    note: tg.exactDay ? undefined : `The sheet has no block for this day yet; showing ${shortDay(tg.day)}.`,
+    kpis: [
+      // Every vehicle on record; the rest are shown as unfit (and idle when fit).
+      {
+        label: "Total fleet",
+        value: num(r.fleet.total),
+        note: `Leasing ${num(L.total)} · Rental ${num(R.total)} (3W ${num(R.w3.total)} / 2W ${num(R.w2.total)}) · Unfit ${num(otherUnfit)}${otherFit ? ` · Idle ${num(otherFit)}` : ""}`,
+        tone: "slate",
+      },
+      {
+        label: "Active vehicles",
+        value: num(s.running),
+        note: `Leasing ${num(L.running)} · Rental ${num(R.running)} (3W ${num(R.w3.running)} / 2W ${num(R.w2.running)})`,
+        tone: "green",
+        // Utilization = active / total fleet.
+        aside: { label: "Utilization", value: pct(s.running, r.fleet.total) },
+      },
+      {
+        label: "Daily revenue",
+        value: lakhs(s.revenueDay),
+        note: `Leasing ${lakhs(L.perDay)} · Rental ${R.revenue === null ? "not available" : `${lakhs(R.revenue)} (${rentalDay})`}`,
+        tone: "teal",
+      },
+      {
+        label: "Collection · Rental",
+        value: R.monthToDate === null ? "Not available" : `MTD ${lakhs(R.monthToDate)}`,
+        note: R.revenue === null ? "Daily Target sheet not available" : `Month ${lakhs(P.rental.projected)}`,
+        tone: "green",
+      },
+      // Every unfit vehicle, including those with no business model set.
+      {
+        label: "Vehicles under repair",
+        value: num(r.fleet.unfit),
+        note: `Leasing ${num(L.repair)} · Rental ${num(R.repair)} · Unfit ${num(otherUnfit)}`,
+        tone: "red",
+      },
+      {
+        label: "Outstanding receivable · Leasing",
+        value: `MTD ${lakhs(L.monthToDate)}`,
+        // Month = the target fleet's revenue, as for rental collection.
+        note: `Month ${lakhs(P.leasing.projected)}`,
+        tone: "amber",
+      },
+    ],
+    sections: [
+      // One card: leasing + rental summed, target for the month vs MTD achieved.
+      {
+        title: `Projected revenue · ${P.month}`,
+        highlight: true,
+        rows: [
+          ["Target (Leasing + Rental)", lakhs(P.projected)],
+          ["MTD achieved", lakhs(P.done)],
+          ["Utilization", pct(P.done, P.projected)],
+        ],
+      },
+      // Service team's Unfit -> Fit target, from the "Unfit to Fit" sheet tab.
+      F
+        ? {
+            title: `Unfit to Fit Progress · Target ${num(F.target)}`,
+            highlight: "red",
+            // e.g. "Week 1 (23–29 Dec)" under Planned.
+            subs: [F.plannedLabel],
+            rows: [
+              ["Planned", `${num(F.assigned)} / ${num(F.target)}`],
+              ["Fixed", num(F.fixed)],
+              // Counts down from the target as vehicles are fixed.
+              ["Pending", num(Math.max(F.target - F.fixed, 0))],
+              ["Progress", pct(F.fixed, F.target)],
+            ],
+          }
+        : { title: "Unfit to Fit Progress", highlight: "red", rows: [["Status", "Sheet not available"]] },
+      {
+        title: "Leasing performance",
+        rows: [
+          ["Running / Total", `${num(L.running)} / ${num(L.total)}`],
+          ["Utilization", `${pct(L.running, L.total)} (running / vehicles)`],
+          ["Breakdown", num(L.repair)],
+          ["Revenue per vehicle", `${rupees(L.ratePerMonth)}/month`],
+          ["Revenue", `${lakhs(L.perDay)}/day · MTD ${lakhs(L.monthToDate)} · ${lakhs(L.perMonth)}/month`],
+        ],
+        table: {
+          head: ["Client", "Vehicles", "Running", "Utilization", "Breakdown", "Revenue / month"],
+          rows: [
+            // "No client" goes last, just above the total.
+            ...[...L.clients.filter((c) => c.client !== "No client"), ...L.clients.filter((c) => c.client === "No client")].map((c) => [clientName(c.client), num(c.total), num(c.running), pct(c.running, c.total), num(c.repair), lakhs(c.perMonth)]),
+            ["Total", num(L.total), num(L.running), pct(L.running, L.total), num(L.repair), lakhs(L.perMonth)],
+          ],
+        },
+        note: `Revenue = running vehicles × ${rupees(L.ratePerMonth)}/month; per day is one-thirtieth of that.`,
+      },
+      {
+        title: "Rental performance",
+        rows: [
+          ["Running / Total", `${num(R.running)} / ${num(R.total)}`],
+          ["3W / 2W", `3W ${num(R.w3.running)} / ${num(R.w3.total)} · 2W ${num(R.w2.running)} / ${num(R.w2.total)}`],
+          ["Utilization", `${pct(R.running, R.total)} (running / vehicles)`],
+          ["Breakdown", num(R.repair)],
+          ["Rate card", `Delhi NCR ${rupees(NCR_RENT)}/day · Bangalore ${rupees(BANGALORE_RENT)}/day (50% on Sundays)`],
+          [
+            "Revenue",
+            R.revenue === null
+              ? "Daily Target sheet not available"
+              : `${lakhs(R.revenue)}/day (${rentalDay}, ${num(R.logins ?? 0)} logins) · MTD ${lakhs(R.monthToDate ?? 0)} · ${lakhs(P.rental.projected)}/month`,
+          ],
+        ],
+        table: {
+          head: ["City", "Vehicles", "Running", "Utilization", "Breakdown", "Rate / day"],
+          rows: [
+            ...R.cities.map((c) => [c.city, num(c.total), num(c.running), pct(c.running, c.total), num(c.repair), c.rentPerDay ? rupees(c.rentPerDay) : "-"]),
+            ["Total", num(R.total), num(R.running), pct(R.running, R.total), num(R.repair), ""],
+          ],
+        },
+        note: `Month = target ${num(P.rental.vehicles)} vehicles × ${rupees(P.rental.rate)}/day (rate card average) × ${P.rental.days} days.`,
+      },
+      {
+        title: "People (drivers)",
+        rows: [
+          ["Rental 3W", num(d.active3w)],
+          ["Rental 2W", num(d.active2w)],
+          ["Total active", num(d.active3w + d.active2w)],
+        ],
+      },
+      {
+        title: "Service tickets",
+        table: {
+          head: ["Service", "Raised today", "Resolved today", "Open now", "Open > 3 days"],
+          rows: [
+            ["Rental", num(t.raised), num(t.resolved), num(t.openNow + t.inProgressNow), num(t.olderThan3Days)],
+            ["Leasing", num(lt.raised), num(lt.resolved), num(lt.openNow), num(lt.olderThan3Days)],
+          ],
+        },
+      },
+    ],
   };
 }
 
-// Simple and short on purpose: six headline figures, then one small section per
-// area. Expenses are not part of this email; they are on the Reports page.
 export function reportEmail(r: DailyReport, recipientName?: string): EmailPayload {
-  const f = r.fleet;
-  const t = r.tickets;
-  const lt = r.leasingTickets;
-  const m = r.movements;
-  const d = r.drivers;
-  const tg = r.targets;
-  const lr = tg?.lastResult ?? null;
-
   return {
-    title: `Daily Report · ${dayLabel(r.day)}`,
-    intro: `${recipientName ? `Hello ${recipientName}, here` : "Here"} is today's Zenflo summary as of ${istTime(new Date(r.generatedAt))} IST.`,
+    title: `Daily Business Snapshot · ${dayLabel(r.day)}`,
+    intro: `${recipientName ? `Hello ${recipientName}, here` : "Here"} is the Zenflo business snapshot as of ${istTime(new Date(r.generatedAt))} IST.`,
     rows: [],
     wide: true,
-    kpis: [
-      { label: "Vehicles deployed", value: num(f.deployed), note: `${f.utilisation}% of ${num(f.total)}`, tone: "teal" },
-      { label: "Vehicles idle", value: num(f.idle), note: `${num(f.idleUnfit)} unfit`, tone: "red" },
-      { label: "Active drivers", value: num(d.active), note: `${num(d.onVehicleNow)} on a vehicle`, tone: "slate" },
-      { label: "Tickets today", value: num(t.raised + lt.raised), note: `Rental ${num(t.raised)} · Leasing ${num(lt.raised)}`, tone: "amber" },
-      { label: "Movements today", value: num(m.requested), note: `${num(m.completed)} completed · ${num(m.pendingNow)} awaiting approval`, tone: "teal" },
-      ...(tg
-        ? [
-            {
-              label: lr ? `Logins ${shortDay(lr.day)}` : `Login target ${shortDay(tg.day)}`,
-              value: lr ? `${num(lr.achieved)} / ${num(lr.target)}` : tg.plan.target > 0 ? num(tg.plan.target) : "Not set",
-              note: lr ? `${lr.pct}% of target` : undefined,
-              tone: (lr ? (lr.pct >= 95 ? "green" : lr.pct >= 80 ? "amber" : "red") : "teal") as "green" | "amber" | "red" | "teal",
-            },
-          ]
-        : []),
-    ],
-    sections: [
-      ...(tg ? [targetsSection(tg)] : []),
-      {
-        title: "Fleet",
-        rows: [
-          ["Total vehicles", num(f.total)],
-          ["Deployed", `${num(f.deployed)} (Renting ${num(f.deployedRenting)}, Leasing ${num(f.deployedLeasing)})`],
-          ["Idle", `${num(f.idle)} (Fit ${num(f.idleFit)}, Unfit ${num(f.idleUnfit)})`],
-        ],
-        table: {
-          head: ["City", "Total", "Deployed", "Idle", "Unfit"],
-          rows: r.cities.slice(0, 10).map((c) => [c.city, num(c.total), num(c.deployed), num(c.idle), num(c.unfit)]),
-        },
-        note: r.cities.length > 10 ? `Top 10 of ${r.cities.length} cities by fleet size.` : undefined,
-      },
-      {
-        title: "Service tickets · Rental",
-        rows: [
-          ["Raised today", num(t.raised)],
-          ["Resolved today", num(t.resolved)],
-          ["Open now", `${num(t.openNow + t.inProgressNow)} (${num(t.olderThan3Days)} older than 3 days)`],
-        ],
-        ...(t.cities.length ? { table: { head: ["City", "Raised", "Resolved", "Open"], rows: t.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) } } : {}),
-      },
-      {
-        title: "Service tickets · Leasing",
-        rows: [
-          ["Raised today", num(lt.raised)],
-          ["Resolved today", num(lt.resolved)],
-          ["Open now", `${num(lt.openNow)} (${num(lt.olderThan3Days)} older than 3 days)`],
-        ],
-        ...(lt.cities.length ? { table: { head: ["City", "Raised", "Resolved", "Open"], rows: lt.cities.map((c) => [c.city, num(c.raised), num(c.resolved), num(c.open)]) } } : {}),
-      },
-      {
-        title: "Vehicle movements",
-        rows: [
-          ["Requested today", num(m.requested)],
-          ["Completed today", num(m.completed)],
-          ["Awaiting approval", num(m.pendingNow)],
-          ["In transit", num(m.inTransitNow)],
-        ],
-        ...(m.list.length ? { table: { head: ["No.", "Type", "From → To", "Status"], rows: m.list.map((v) => [v.no, v.type, `${v.from} → ${v.to}`, v.status]) } } : {}),
-      },
-    ],
+    kpiColumns: 2,
+    fromName: "Zenflo Daily Report",
+    ...snapshotParts(r),
     linkUrl: appUrl(`/reports?day=${r.day}`),
     linkLabel: "Open the full report",
-    footer: "Automatic end-of-day report from the Zenflo Platform.",
+    footer: "Automatic daily business snapshot from the Zenflo Platform.",
   };
 }
 
@@ -172,7 +241,7 @@ export async function sendDailyReport(opts: { day?: string; trigger: "auto" | "m
 
   const report = await buildDailyReport(day);
   const stamp = opts.trigger === "auto" ? "" : `:${opts.trigger}:${Date.now()}`;
-  const subject = `Zenflo Daily Report · ${dayLabel(day, "short")}`;
+  const subject = `Zenflo Daily Business Snapshot · ${dayLabel(day, "short")}`;
   for (const person of recipients) {
     await enqueueEmail(db, {
       eventKey: `daily-report:${day}:${person.email}${stamp}`,

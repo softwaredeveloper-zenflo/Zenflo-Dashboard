@@ -22,6 +22,10 @@
       "schedule": "10 1 * * *"
     },
     {
+      "path": "/api/cron/driver-sync",
+      "schedule": "20 1 * * *"
+    },
+    {
       "path": "/api/cron/daily-report",
       "schedule": "30 14 * * *"
     }

@@ -138,6 +138,7 @@ async function sheetSync() {
   await runSync("Ticket form", "/api/cron/ticket-sync", "TICKETS_SHEET_ID");
   await runSync("Leasing ticket form", "/api/cron/leasing-ticket-sync", "LEASING_TICKETS_SHEET_ID");
   await runSync("Expense form", "/api/cron/expense-sync", "EXPENSES_SHEET_ID");
+  await runSync("Driver sheet", "/api/cron/driver-sync", "DRIVER_SHEET_ID");
 }
 
 // End-of-day team report: the route itself decides whether it is time (the

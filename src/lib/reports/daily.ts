@@ -6,8 +6,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { cities, drivers, emailOutbox, expenses, hubs, movementApprovals, serviceTickets, vehicleAssignments, vehicleMovements, vehicleStatusHistory, vehicles } from "@/db/schema";
 import { getSettings } from "@/lib/audit";
-import { MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, RENTAL_2W_DRIVERS_DEFAULT, RENTAL_3W_DRIVERS_DEFAULT, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
+import { LEASE_DAYS_PER_MONTH, LEASE_RENT_PER_MONTH, LEASING_TARGET_VEHICLES, RENTAL_SNAPSHOT_EXCLUDED_CITIES, RENTAL_TARGET_VEHICLES, RENTAL_WORKING_DAYS, MOVEMENT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, RENTAL_2W_DRIVERS_DEFAULT, RENTAL_3W_DRIVERS_DEFAULT, SETTING_KEYS, type MovementStatus, type MovementType } from "@/lib/constants";
+import { NCR_RENT, rentPerDay } from "@/lib/targets/parse";
 import { targetsSummaryFor } from "@/lib/targets/summary";
+import { getFitnessPlan } from "@/lib/fitness/plan";
 import { movementNo } from "@/lib/utils";
 
 const TZ = "Asia/Kolkata";
@@ -51,6 +53,8 @@ export type DailyReport = Awaited<ReturnType<typeof buildDailyReport>>;
 export async function buildDailyReport(day: string) {
   // Rental operations targets come from the Daily Target sheet, not the database.
   const targetsPromise = targetsSummaryFor(day);
+  // Unfit -> Fit plan, read from its sheet (null when the sheet cannot be read).
+  const fitnessPromise = getFitnessPlan().then((f) => f.plan);
   // Leasing service tickets: the day's counts and the cities active that day.
   const leasingPromise = Promise.all([
     db
@@ -75,6 +79,40 @@ export async function buildDailyReport(day: string) {
       .where(leasingTickets)
       .groupBy(sql`1`)
       .having(sql`count(*) filter (where ${onDay(serviceTickets.submittedAt, day)}) > 0 or count(*) filter (where ${serviceTickets.resolvedAt} is not null and ${onDay(serviceTickets.resolvedAt, day)}) > 0`)
+      .orderBy(sql`2 desc`, sql`1`),
+  ]);
+  // Daily business snapshot: leasing vs rental fleet, by client and by city.
+  // Running = deployed; under repair / breakdown = unfit.
+  const fleetCount = {
+    total: n(sql`count(*)`),
+    running: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'deployed')`),
+    repair: n(sql`count(*) filter (where ${vehicles.condition} = 'unfit')`),
+  };
+  const snapshotPromise = Promise.all([
+    db
+      .select({ model: vehicles.businessModel, ...fleetCount })
+      .from(vehicles)
+      .where(sql`${vehicles.businessModel} is not null`)
+      .groupBy(vehicles.businessModel),
+    db
+      .select({ client: sql<string>`coalesce(nullif(trim(${vehicles.client}), ''), 'No client')`, ...fleetCount })
+      .from(vehicles)
+      .where(eq(vehicles.businessModel, "leasing"))
+      .groupBy(sql`1`)
+      .orderBy(sql`2 desc`, sql`1`),
+    db
+      .select({
+        city: sql<string>`coalesce(${cities.name}, 'Not recorded')`,
+        ...fleetCount,
+        // Rental is split into 3W and 2W.
+        total2w: n(sql`count(*) filter (where ${vehicles.category} = '2w')`),
+        running2w: n(sql`count(*) filter (where ${vehicles.category} = '2w' and ${vehicles.deploymentStatus} = 'deployed')`),
+        repair2w: n(sql`count(*) filter (where ${vehicles.category} = '2w' and ${vehicles.condition} = 'unfit')`),
+      })
+      .from(vehicles)
+      .leftJoin(cities, eq(cities.id, vehicles.cityId))
+      .where(eq(vehicles.businessModel, "renting"))
+      .groupBy(sql`1`)
       .orderBy(sql`2 desc`, sql`1`),
   ]);
   const fromHub = alias(hubs, "from_hub");
@@ -109,6 +147,7 @@ export async function buildDailyReport(day: string) {
         idle: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle')`),
         idleFit: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle' and ${vehicles.condition} = 'fit')`),
         idleUnfit: n(sql`count(*) filter (where ${vehicles.deploymentStatus} = 'idle' and ${vehicles.condition} = 'unfit')`),
+        unfit: n(sql`count(*) filter (where ${vehicles.condition} = 'unfit')`),
         needsReview: n(sql`count(*) filter (where ${vehicles.registrationStatus} = 'needs_review' or ${vehicles.category} is null)`),
       })
       .from(vehicles),
@@ -290,6 +329,9 @@ export async function buildDailyReport(day: string) {
   ]);
 
   const leasing = await leasingPromise;
+  const [byModel, leaseClients, rentalCities] = await snapshotPromise;
+  const targets = await targetsPromise;
+  const fitness = await fitnessPromise;
 
   const syncAt = (raw: string | null) => {
     try {
@@ -345,7 +387,79 @@ export async function buildDailyReport(day: string) {
       ticketSync: syncAt(syncs[SETTING_KEYS.ticketSheetLastSync]),
       expenseSync: syncAt(syncs[SETTING_KEYS.expenseSheetLastSync]),
     },
-    targets: await targetsPromise,
+    targets,
+    fitness,
+    snapshot: businessSnapshot(day, byModel, leaseClients, rentalCities, targets),
+  };
+}
+
+type FleetLine = { total: number; running: number; repair: number };
+
+// The "Daily Business Snapshot" at the top of the end-of-day email.
+// Leasing revenue: running leased vehicles x monthly lease / 30 per day, and
+// per day x days gone for the month to date. Rental revenue: logins x rent
+// from the Daily Target sheet (NCR / Bangalore rates, half on Sundays).
+function businessSnapshot(
+  day: string,
+  byModel: (FleetLine & { model: string | null })[],
+  leaseClients: (FleetLine & { client: string })[],
+  rentalCities: (FleetLine & { city: string; total2w: number; running2w: number; repair2w: number })[],
+  targets: Awaited<ReturnType<typeof targetsSummaryFor>>,
+) {
+  const none: FleetLine = { total: 0, running: 0, repair: 0 };
+  const leasing = byModel.find((r) => r.model === "leasing") ?? none;
+  // Rental counts only the cities where rental runs.
+  const skip = new Set(RENTAL_SNAPSHOT_EXCLUDED_CITIES.map((c) => c.toLowerCase()));
+  const rentalRun = rentalCities.filter((c) => !skip.has(c.city.toLowerCase()));
+  const add = (k: keyof FleetLine | "total2w" | "running2w" | "repair2w") => rentalRun.reduce((t, c) => t + c[k], 0);
+  const rental: FleetLine = { total: add("total"), running: add("running"), repair: add("repair") };
+  // 2W counted as such; everything else on rental is 3W.
+  const w2: FleetLine = { total: add("total2w"), running: add("running2w"), repair: add("repair2w") };
+  const w3: FleetLine = { total: rental.total - w2.total, running: rental.running - w2.running, repair: rental.repair - w2.repair };
+  const leasePerDay = Math.round((leasing.running * LEASE_RENT_PER_MONTH) / LEASE_DAYS_PER_MONTH);
+  const daysGone = Number(day.slice(8, 10));
+  const lr = targets?.lastResult ?? null;
+  const rentalMonth = targets ? targets.month.actualRevenue + targets.month.noTargetRevenue : null;
+  // Rental rate for the projection: the rate card averaged over where rental
+  // vehicles run today (NCR 550, Bangalore 600); NCR when nothing is running.
+  const rated = rentalRun.filter((c) => c.running > 0 && rentPerDay(c.city));
+  const ratedRunning = rated.reduce((t, c) => t + c.running, 0);
+  const rentalRate = ratedRunning ? Math.round(rated.reduce((t, c) => t + c.running * rentPerDay(c.city)!, 0) / ratedRunning) : NCR_RENT;
+  const leaseProjected = LEASING_TARGET_VEHICLES * LEASE_RENT_PER_MONTH;
+  const rentalProjected = RENTAL_TARGET_VEHICLES * rentalRate * RENTAL_WORKING_DAYS;
+  const leaseMtd = leasePerDay * daysGone;
+  return {
+    projection: {
+      month: new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: TZ, month: "long", year: "numeric" }),
+      leasing: { vehicles: LEASING_TARGET_VEHICLES, rate: LEASE_RENT_PER_MONTH, projected: leaseProjected, done: leaseMtd },
+      rental: { vehicles: RENTAL_TARGET_VEHICLES, rate: rentalRate, days: RENTAL_WORKING_DAYS, projected: rentalProjected, done: rentalMonth },
+      projected: leaseProjected + rentalProjected,
+      done: leaseMtd + (rentalMonth ?? 0),
+    },
+    leasing: {
+      ...leasing,
+      ratePerMonth: LEASE_RENT_PER_MONTH,
+      perDay: leasePerDay,
+      monthToDate: leasePerDay * daysGone,
+      perMonth: leasing.running * LEASE_RENT_PER_MONTH,
+      clients: leaseClients.map((c) => ({ ...c, perMonth: c.running * LEASE_RENT_PER_MONTH })),
+    },
+    rental: {
+      ...rental,
+      w3,
+      w2,
+      // Latest day the sheet has logins for (usually yesterday); null without the sheet.
+      revenueDay: lr ? lr.day : null,
+      revenue: lr ? lr.actualRevenue : null,
+      logins: lr ? lr.achieved : null,
+      monthToDate: rentalMonth,
+      cities: rentalRun.map((c) => ({ ...c, rentPerDay: rentPerDay(c.city) })),
+    },
+    total: leasing.total + rental.total,
+    running: leasing.running + rental.running,
+    repair: leasing.repair + rental.repair,
+    revenueDay: leasePerDay + (lr?.actualRevenue ?? 0),
+    revenueMonth: leasePerDay * daysGone + (rentalMonth ?? 0),
   };
 }
 

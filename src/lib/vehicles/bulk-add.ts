@@ -149,7 +149,7 @@ const CATEGORY: Record<string, Category> = { "2w": "2w", "2wheeler": "2w", twowh
 const NOT_REGISTERED = /^(not\s*registered|unregistered|not\s*reg(d)?|na|n\/a|nil|none|-+|pending|applied|awaited|tbd)$/i;
 
 // City names as the sheets write them -> the platform's name (squashed keys).
-const CITY_ALIAS: Record<string, string> = {
+export const CITY_ALIAS: Record<string, string> = {
   gurgaon: "gurugram",
   ggn: "gurugram",
   bengaluru: "bangalore",
@@ -160,7 +160,7 @@ const CITY_ALIAS: Record<string, string> = {
   bombay: "mumbai",
   madras: "chennai",
 };
-const placeKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const placeKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const MODEL: Record<string, BusinessModel> = { renting: "renting", rent: "renting", rental: "renting", leasing: "leasing", lease: "leasing" };
 const DEPLOY: Record<string, DeploymentStatus> = { deployed: "deployed", deploy: "deployed", active: "deployed", idle: "idle" };
 const COND: Record<string, Condition> = { fit: "fit", unfit: "unfit", notfit: "unfit" };
